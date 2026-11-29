@@ -667,9 +667,9 @@ bool VideoDriver::DrawLinearGradientRect(const AkkordRect& Rect, const AkkordCol
 
 SDFTexture::~SDFTexture() { Clear(); Texture.Clear(); };
 SDFTexture::SDFTexture() = default;
-SDFTexture::SDFTexture(SDFTexture && rhs) = default; // Перемещающий: конструктор
+SDFTexture::SDFTexture(SDFTexture && rhs) noexcept = default; // Перемещающий: конструктор
 
 SDFFontBuffer::SDFFontBuffer() : sdfFont{ nullptr } {};
 SDFFontBuffer::SDFFontBuffer(SDFFont * Font, unsigned int DigitsCount, const AkkordColor & Color) : sdfFont{ Font }, color{ Color }{ Reserve(DigitsCount); };
 SDFFontBuffer::~SDFFontBuffer() = default;
-SDFFontBuffer::SDFFontBuffer(SDFFontBuffer && rhs) = default; // Перемещающий: конструктор
+SDFFontBuffer::SDFFontBuffer(SDFFontBuffer && rhs) noexcept = default; // Перемещающий: конструктор

@@ -263,8 +263,10 @@ void AdRandomizer::OpenURL(Apps AppId)
 
 void AdRandomizer::OpenPublisherAppstorePage()
 {
-    const char* iOS = "https://itunes.apple.com/developer/id945326562";
-    const char* AndroidOS = "https://play.google.com/store/apps/developer?id=popapp.org";
+    // Массивы, а не указатели: на платформе, где GetDeviceOS() известна при компиляции, одна из ссылок не нужна, и
+    // анализатор считал указатель «записанным, но не прочитанным»
+    static constexpr char iOS[] = "https://itunes.apple.com/developer/id945326562";
+    static constexpr char AndroidOS[] = "https://play.google.com/store/apps/developer?id=popapp.org";
 
     switch (BWrapper::GetDeviceOS()) {
     case BWrapper::OS::iOS:

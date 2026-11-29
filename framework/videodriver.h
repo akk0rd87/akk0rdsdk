@@ -94,7 +94,7 @@ public:
 
     ~SDFTexture();
     SDFTexture();
-    SDFTexture(SDFTexture&& rhs); // Перемещающий: конструктор
+    SDFTexture(SDFTexture&& rhs) noexcept; // Перемещающий: конструктор
     SDFTexture(const SDFTexture& rhs) = delete; // Копирующий: конструктор
     SDFTexture& operator= (const SDFTexture& rhs) = delete; // Оператор копирующего присваивания
     SDFTexture& operator= (SDFTexture&& rhs) = delete; // Оператор перемещающего присваивания
@@ -243,7 +243,7 @@ public:
     SDFFontBuffer();
     SDFFontBuffer(SDFFont* Font, unsigned int DigitsCount, const AkkordColor& Color);
     ~SDFFontBuffer();
-    SDFFontBuffer(SDFFontBuffer&& rhs); // Перемещающий: конструктор
+    SDFFontBuffer(SDFFontBuffer&& rhs) noexcept; // Перемещающий: конструктор
     SDFFontBuffer(const SDFFontBuffer& rhs) = delete; // Копирующий: конструктор
     SDFFontBuffer& operator= (const SDFFontBuffer& rhs) = delete; // Оператор копирующего присваивания
     SDFFontBuffer& operator= (SDFFontBuffer&& rhs) = delete; // Оператор перемещающего присваивания

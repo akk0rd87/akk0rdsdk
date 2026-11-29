@@ -3,6 +3,7 @@
 #define __AKK0RD_SDK_ANDROID_INAPP_BILLING_H__
 
 #include <jni.h>
+#include "android_jni_ref.h"
 
 static jclass    AndroidBillingClass    = nullptr;
 static jmethodID midQueryProductDetails = nullptr;
@@ -37,18 +38,26 @@ public:
 bool AndroidBillingManager::Init(JNIEnv* jniEnv)
 {
     bool Result = true;
-    jclass localClass =  jniEnv->FindClass("org/akkord/lib/BillingManager");
+    const AndroidLocalRef<jclass> localClass(jniEnv, jniEnv->FindClass("org/akkord/lib/BillingManager"));
     if(!localClass)
     {
+        jniEnv->ExceptionClear();  // ClassNotFoundError: the next JNI call with it pending aborts a debug build
         logError("Could not find BillingManager class");
         return false;
     }
 
-    AndroidBillingClass = reinterpret_cast<jclass>(jniEnv->NewGlobalRef(localClass));
-    jniEnv->DeleteLocalRef(localClass);
+    AndroidBillingClass = reinterpret_cast<jclass>(jniEnv->NewGlobalRef(localClass.get()));
+
+    // A method not found leaves NoSuchMethodError pending: cleared at once, or the next JNI call (the next lookup too)
+    // aborts a debug build
+    const auto method = [jniEnv](const char* name, const char* signature) {
+        jmethodID id = jniEnv->GetStaticMethodID(AndroidBillingClass, name, signature);
+        if(!id) jniEnv->ExceptionClear();
+        return id;
+    };
 
     // Common Initialize method
-    jmethodID BillingInit = jniEnv->GetStaticMethodID(AndroidBillingClass, "initialize", "()V");
+    jmethodID BillingInit = method("initialize", "()V");
     if(!BillingInit)
     {
         logError("Initialize Java method not Found");
@@ -56,11 +65,16 @@ bool AndroidBillingManager::Init(JNIEnv* jniEnv)
     }
 
     jniEnv->CallStaticVoidMethod(AndroidBillingClass, BillingInit);
+    if(AndroidJavaExceptionCleared(jniEnv))
+    {
+        logError("BillingManager.initialize threw an exception");
+        return false;
+    }
 
-    midQueryProductDetails = jniEnv->GetStaticMethodID(AndroidBillingClass, "queryProductDetails", "([Ljava/lang/String;)V");
-    midRestorePurchases    = jniEnv->GetStaticMethodID(AndroidBillingClass, "restorePurchases", "()V");
-    midPurchaseProdItem    = jniEnv->GetStaticMethodID(AndroidBillingClass, "purchaseProdItem", "(Ljava/lang/String;)V");
-    midConsumeProductItem  = jniEnv->GetStaticMethodID(AndroidBillingClass, "consumeProductItem", "(Ljava/lang/String;Ljava/lang/String;)V");
+    midQueryProductDetails = method("queryProductDetails", "([Ljava/lang/String;)V");
+    midRestorePurchases    = method("restorePurchases", "()V");
+    midPurchaseProdItem    = method("purchaseProdItem", "(Ljava/lang/String;)V");
+    midConsumeProductItem  = method("consumeProductItem", "(Ljava/lang/String;Ljava/lang/String;)V");
 
     if(midQueryProductDetails == nullptr) { Result = false; logError("Java midQueryProductDetails load error"); }
     if(midRestorePurchases    == nullptr) { Result = false; logError("Java midRestorePurchases    load error"); }
@@ -80,18 +94,29 @@ bool AndroidBillingManager::QueryProductDetails(JNIEnv* jniEnv, const std::vecto
         return false;
     }
 
-    jobjectArray Java_array = jniEnv->NewObjectArray(ProductSKUList.size(), jniEnv->FindClass("java/lang/String"), jniEnv->NewStringUTF(""));
+    // Every local reference freed here: on the SDL thread nothing frees them, and the prices are asked again and again
+    // (each was left before: the String class, the empty string, the array and a string per product)
+    const AndroidLocalRef<jclass> stringClass(jniEnv, jniEnv->FindClass("java/lang/String"));
+    const AndroidLocalRef<jobjectArray> Java_array(jniEnv, jniEnv->NewObjectArray(ProductSKUList.size(), stringClass.get(), nullptr));
+    if(!Java_array)
+    {
+        logError("QueryProductDetails: could not make the array of products");
+        return false;
+    }
 
-    //https://stackoverflow.com/questions/20819004/call-jar-file-from-c-how-to-get-and-send-args
-    // how to release https://stackoverflow.com/questions/12207941/proper-way-to-clean-up-new-object-array-in-jni
     int i = 0;
     for(const auto& v : ProductSKUList) {
-        jniEnv->SetObjectArrayElement(Java_array, i, jniEnv->NewStringUTF(v.c_str()));
+        const AndroidLocalRef<jstring> sku = AndroidJavaString(jniEnv, v);
+        jniEnv->SetObjectArrayElement(Java_array.get(), i, sku.get());
         ++i;
     }
 
-    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midQueryProductDetails, Java_array);
-    //jniEnv->DeleteLocalRef(jobjectArray);
+    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midQueryProductDetails, Java_array.get());
+    if(AndroidJavaExceptionCleared(jniEnv))
+    {
+        logError("BillingManager.queryProductDetails threw an exception");
+        return false;
+    }
     return true;
 }
 
@@ -104,6 +129,11 @@ bool AndroidBillingManager::RestorePurchases(JNIEnv* jniEnv)
     }
 
     jniEnv->CallStaticVoidMethod(AndroidBillingClass, midRestorePurchases);
+    if(AndroidJavaExceptionCleared(jniEnv))
+    {
+        logError("BillingManager.restorePurchases threw an exception");
+        return false;
+    }
 
     return true;
 }
@@ -116,9 +146,13 @@ bool AndroidBillingManager::PurchaseProdItem(JNIEnv* jniEnv, const char* Product
         return false;
     }
 
-    jstring prod_jstring = (jstring)jniEnv->NewStringUTF(ProductSKU);
-    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midPurchaseProdItem, prod_jstring);
-    jniEnv->DeleteLocalRef(prod_jstring);
+    const AndroidLocalRef<jstring> prod_jstring = AndroidJavaString(jniEnv, ProductSKU);
+    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midPurchaseProdItem, prod_jstring.get());
+    if(AndroidJavaExceptionCleared(jniEnv))
+    {
+        logError("BillingManager.purchaseProdItem threw an exception");
+        return false;
+    }
 
     return true;
 }
@@ -131,11 +165,14 @@ bool AndroidBillingManager::ConsumeProductItem(JNIEnv* jniEnv, const char* Purch
         return false;
     }
 
-    jstring purch_jstring = (jstring)jniEnv->NewStringUTF(PurchaseToken);
-    jstring prod_jstring  = (jstring)jniEnv->NewStringUTF(ProductSKU);
-    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midConsumeProductItem, purch_jstring, prod_jstring);
-    jniEnv->DeleteLocalRef(purch_jstring);
-    jniEnv->DeleteLocalRef(prod_jstring);
+    const AndroidLocalRef<jstring> purch_jstring = AndroidJavaString(jniEnv, PurchaseToken);
+    const AndroidLocalRef<jstring> prod_jstring  = AndroidJavaString(jniEnv, ProductSKU);
+    jniEnv->CallStaticVoidMethod(AndroidBillingClass, midConsumeProductItem, purch_jstring.get(), prod_jstring.get());
+    if(AndroidJavaExceptionCleared(jniEnv))
+    {
+        logError("BillingManager.consumeProductItem threw an exception");
+        return false;
+    }
 
     return true;
 }

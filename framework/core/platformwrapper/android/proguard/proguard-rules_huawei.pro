@@ -20,3 +20,7 @@
 # SDK обновления разбирает ответы магазина рефлексией - держим его целиком, как советует Huawei.
 -keepattributes Signature
 -keep class com.huawei.updatesdk.**{*;}
+
+# IAP Kit (billing/huawei) умеет платить и без HMS Core - через отдельный «полный SDK» (com.huawei.hms.iapfull),
+# которого в сборке нет: IAP Kit сам проверяет, есть ли он, и без него идёт через HMS Core
+-dontwarn com.huawei.hms.iapfull.**

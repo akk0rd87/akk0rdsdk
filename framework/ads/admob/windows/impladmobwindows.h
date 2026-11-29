@@ -7,14 +7,14 @@ namespace ads {
     namespace AdMob {
         class WindowsProvider : public Provider {
         public:
-            WindowsProvider(std::weak_ptr<ads::ProviderCallback> callback, ads::Format format) : Provider(callback) {
+            WindowsProvider(std::weak_ptr<ads::ProviderCallback> callback, ads::Format format) : Provider(std::move(callback)) {
                 rewardedVideoStatus = ads::RewardedVideoStatus::ReadyToLoad;
             }
 
             static void setStaticProvider(std::shared_ptr<WindowsProvider>& provider) {
             }
 
-            virtual void addInterstitialUnit(const char* unit, timeMS timePriority) {
+            virtual void addInterstitialUnit(const char* unit, timeMS timePriority) override {
                 // do nothing instead of adding unit to vector
             }
 

@@ -12,7 +12,6 @@ class AkkordPoint : public SDL_Point
 public:
     constexpr AkkordPoint() : SDL_Point() { x = y = 0; };
     constexpr AkkordPoint(int X, int Y) : SDL_Point() { x = X;  y = Y; };
-    constexpr AkkordPoint(const AkkordPoint& Point) : SDL_Point() { x = Point.x; y = Point.y; };
     bool operator== (const AkkordPoint& Point) const { return Point.x == x && Point.y == y; };
     bool operator!= (const AkkordPoint& Point) const { return !(Point == *this); };
 
@@ -28,7 +27,6 @@ class AkkordFPoint : public SDL_FPoint
 public:
     constexpr AkkordFPoint() : SDL_FPoint() { x = y = 0.0F; };
     constexpr AkkordFPoint(float X, float Y) : SDL_FPoint() { x = X;  y = Y; };
-    constexpr AkkordFPoint(const AkkordFPoint& Point) : SDL_FPoint() { x = Point.x; y = Point.y; };
 
     AkkordFPoint& SetX(float X) { x = X; return *this; }
     AkkordFPoint& SetY(float Y) { y = Y; return *this; }
@@ -41,7 +39,6 @@ class AkkordRect : public SDL_Rect
 {
 public:
     constexpr AkkordRect() : SDL_Rect() { x = y = w = h = 0; };
-    constexpr AkkordRect(const AkkordRect& Rect) : SDL_Rect() { x = Rect.x;  y = Rect.y; w = Rect.w; h = Rect.h; };
     constexpr AkkordRect(int X, int Y, int W, int H) : SDL_Rect() { x = X; y = Y; w = W; h = H; };
     constexpr AkkordRect(const AkkordPoint& Point1, const AkkordPoint& Point2) : SDL_Rect() { x = Point1.x; y = Point1.y;  w = Point2.x; h = Point2.y; };
 
@@ -71,7 +68,6 @@ class AkkordFRect : public SDL_FRect
 {
 public:
     constexpr AkkordFRect() : SDL_FRect() { x = y = w = h = 0.0F; };
-    constexpr AkkordFRect(const AkkordFRect& Rect) : SDL_FRect() { x = Rect.x;  y = Rect.y; w = Rect.w; h = Rect.h; };
     constexpr AkkordFRect(float X, float Y, float W, float H) : SDL_FRect() { x = X; y = Y; w = W; h = H; };
     // constexpr AkkordFRect(const AkkordPoint& Point1, const AkkordPoint& Point2) : SDL_FRect() { x = Point1.x; y = Point1.y;  w = Point2.x; h = Point2.y; };
 

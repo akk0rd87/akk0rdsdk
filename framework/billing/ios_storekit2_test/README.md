@@ -52,6 +52,13 @@ xcodebuild test -project CiTest.xcodeproj -scheme CiBillingTests -destination "i
 - **Возврат денег — за ту покупку, о которой сказала реализация.** `session.allTransactions()` помнит и покупки
   соседних тестов того же товара (`clearTransactions` убирает их не сразу), и тест возвращал деньги за чужую, старую:
   отзыва по ней StoreKit уже не присылает. Теперь тест берёт токен из события `purchase`.
+- **Тестовый магазин отвечает не сразу (2026-11-29).** `buyProduct`, `clearTransactions` и `refundTransaction`
+  меняют магазин, а `Transaction.currentEntitlements` узнаёт об этом позже — в тот же момент, когда покупка приходит
+  слушателю `Transaction.updates`. Из-за этого `testLaunchRestoresANonConsumableBoughtElsewhere` падал (запрос
+  действующих покупок в 12.375, доставка в 13.093, в логе «entitlements: none») — и на Mac, и в CI GitHub. Тесты
+  ждут нужного состояния магазина (`waitForEntitlement`, `waitForNoEntitlements`, `waitForRevocation`). Тест кнопки
+  «Восстановить» проходил и без ожидания только потому, что `restorePurchases` начинается с `AppStore.sync()`,
+  который список и обновляет.
 - **Лог.** Реализация пишет, что вернул запрос товаров (`[Billing] products: ...`), что нашлось среди действующих
   покупок (`[Billing] entitlements: ...`) и о каждом непотребляемом товаре. Без этого на устройстве дорога молчит, и
   «покупка не вернулась» не отличить от «запрос не дошёл».

@@ -5,6 +5,8 @@
 #include "core/core_defines.h"
 #include "core/videoadapter/video_gpu_formats.h"
 #include <ctime>
+#include <cstdlib>
+#include <random>
 
 static_assert (!std::numeric_limits<char>::is_signed, "Char data type must be as unsigned char data type. Set compiler flag -funsigned-char for GCC or /J for MSVC");
 
@@ -1001,16 +1003,23 @@ bool BWrapper::PrintDirContent(const char* Path, BWrapper::LogPriority Priority,
     return result;
 }
 
+// Генератор свой у каждого потока (std::rand - один общий и не потокобезопасный), с затравкой от random_device
+static std::mt19937& RandomEngine()
+{
+    thread_local std::mt19937 engine{ std::random_device{}() };
+    return engine;
+}
+
 bool BWrapper::RandomInit()
 {
-    // https://ru.cppreference.com/w/cpp/numeric/random/rand
-    std::srand(unsigned(std::time(nullptr)));
+    RandomEngine().seed(std::random_device{}());
     return true;
 };
 
 int BWrapper::Random()
 {
-    return std::rand();
+    // Тот же диапазон, что у std::rand: 0..RAND_MAX
+    return std::uniform_int_distribution<int>(0, RAND_MAX)(RandomEngine());
 };
 
 decltype(time(nullptr)) BWrapper::GetTimeSeconds()

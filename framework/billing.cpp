@@ -32,39 +32,33 @@ extern "C" {
 
 	JNIEXPORT void JNICALL Java_org_akkord_lib_BillingManagerKt_purchaseQueried(JNIEnv* env, jclass, jstring PurchaseToken, jstring ProductCode, jint Type)  /* Type: 0 - restored, 1- bought */
 	{
-		const char* PToken = env->GetStringUTFChars(PurchaseToken, 0);
-		const char* PCode = env->GetStringUTFChars(ProductCode, 0);
+		const AndroidUTF8Chars PToken(env, PurchaseToken);
+		const AndroidUTF8Chars PCode(env, ProductCode);
 		int ActionType = Type;
 
-		logDebug("PurchaseQueried %s %s %s", PToken, PCode, (ActionType == 0 ? "restored" : "bought"));
+		logDebug("PurchaseQueried %s %s %s", PToken.c_str(), PCode.c_str(), (ActionType == 0 ? "restored" : "bought"));
 
 		if (BillingContext.callbackObserver)
 		{
-			BillingContext.callbackObserver->PurchaseUpdatedCallback(PToken, PCode, (BillingManager::OperAction)ActionType);
+			BillingContext.callbackObserver->PurchaseUpdatedCallback(PToken.c_str(), PCode.c_str(), (BillingManager::OperAction)ActionType);
 		}
 		else
 		{
 			logError("updateCallBackFunction is not set");
 		}
-
-		env->ReleaseStringUTFChars(PurchaseToken, PToken);
-		env->ReleaseStringUTFChars(ProductCode, PCode);
 	}
 
 	JNIEXPORT void JNICALL Java_org_akkord_lib_BillingManagerKt_purchaseConsumed(JNIEnv* env, jclass, jstring PurchaseToken, jstring ProductSKU)
 	{
-		const char* purchToken = env->GetStringUTFChars(PurchaseToken, 0);
-		const char* prodToken  = env->GetStringUTFChars(ProductSKU   , 0);
+		const AndroidUTF8Chars purchToken(env, PurchaseToken);
+		const AndroidUTF8Chars prodToken (env, ProductSKU   );
 
 		if (BillingContext.callbackObserver) {
-			BillingContext.callbackObserver->PurchaseConsumedCallback(purchToken, prodToken);
+			BillingContext.callbackObserver->PurchaseConsumedCallback(purchToken.c_str(), prodToken.c_str());
 		}
 		else {
 			logError("consumedCallBackFunction is not set");
 		}
-
-		env->ReleaseStringUTFChars(PurchaseToken, purchToken);
-		env->ReleaseStringUTFChars(ProductSKU   , prodToken );
 	}
 
 	JNIEXPORT void JNICALL Java_org_akkord_lib_BillingManagerKt_purchasesQueryFinished(JNIEnv*, jclass, jboolean Success)
@@ -80,15 +74,9 @@ extern "C" {
 		jobjectArray Skus, jobjectArray PriceLabels, jlongArray PriceMicros, jobjectArray Currencies, jobjectArray Titles)
 	{
 		const auto stringAt = [env](jobjectArray Array, jsize Index) {
-			std::string Result;
-			if (auto Value = static_cast<jstring>(env->GetObjectArrayElement(Array, Index))) {
-				if (const char* Chars = env->GetStringUTFChars(Value, nullptr)) {
-					Result = Chars;
-					env->ReleaseStringUTFChars(Value, Chars);
-				}
-				env->DeleteLocalRef(Value);
-			}
-			return Result;
+			const AndroidLocalRef<jstring> Value(env, static_cast<jstring>(env->GetObjectArrayElement(Array, Index)));
+			const AndroidUTF8Chars Chars(env, Value.get());
+			return std::string(Chars.view());
 		};
 
 		const jsize Count = env->GetArrayLength(Skus);
@@ -219,7 +207,7 @@ void BillingManager::PushEvent(int Code, int Result)
     SDL_Event sdl_Event;
     sdl_Event.user.type = BillingManager::GetEventCode();
     sdl_Event.user.code = (Sint32)(Code);
-    sdl_Event.user.data1 = (void*)(uintptr_t)Result;
+    sdl_Event.user.data1 = (void*)(uintptr_t)Result;  // NOLINT(performance-no-int-to-ptr): SDL-событие несёт число в data1
     SDL_PushEvent(&sdl_Event);
 };
 

@@ -34,5 +34,17 @@ include_directories(
   src
 )
 
+target_compile_options(akk0rdsdk_utests PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-funsigned-char>)  # как в приложениях на SDK
+
+# Санитайзеры (задача sanitizers в .github/workflows/actions.yml): код framework/ и тесты под ASan (с поиском
+# утечек) и UBSan; любая находка роняет тест. Только clang и gcc; gtest - без них (не наш код):
+#   cmake -S utests -B build-asan -DCMAKE_CXX_COMPILER=clang++ -DAKKORD_SANITIZE=ON
+option(AKKORD_SANITIZE "ASan + UBSan for the tests and the framework/ code they run" OFF)
+if(AKKORD_SANITIZE)
+  set(AKKORD_SANITIZERS -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  target_compile_options(akk0rdsdk_utests PRIVATE ${AKKORD_SANITIZERS} -g)
+  target_link_options(akk0rdsdk_utests PRIVATE ${AKKORD_SANITIZERS})
+endif()
+
 include(GoogleTest)
 gtest_discover_tests(akk0rdsdk_utests)

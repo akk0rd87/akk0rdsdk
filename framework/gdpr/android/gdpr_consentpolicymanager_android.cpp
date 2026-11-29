@@ -2,6 +2,7 @@
 #include <jni.h>
 #include "../gdpr_consentpolicymanager.h"
 #include "core/platformwrapper/android/android_wrapper.h"
+#include "core/platformwrapper/android/android_jni_ref.h"
 
 namespace GDPRConsentPolicy {
     class AndroidGDPRManager : public GDPRConsentPolicy::Manager {
@@ -18,40 +19,31 @@ namespace GDPRConsentPolicy {
             return AndroidWrapper::GetJNIEnv();
         }
 
-        jclass getGDPRManager() {
+        // A static method of GDPRConsentPolicyManager: the class's reference freed after the call (it was left at every
+        // call before), a failed lookup's Java exception cleared (a JNI call with one pending aborts a debug build)
+        void callStatic(const char* method) {
             auto env = getJNIEnv();
-            jclass gdprManager = env->FindClass("org/akkord/lib/GDPRConsentPolicyManager");
+            const AndroidLocalRef<jclass> gdprManager(env, env->FindClass("org/akkord/lib/GDPRConsentPolicyManager"));
             if (!gdprManager) {
+                env->ExceptionClear();
                 logError("gdprManager not Found");
+                return;
             }
-            return gdprManager;
-        }
-
-        virtual void requestConsent() override {
-            auto gdprManager = getGDPRManager();
-            if (gdprManager) {
-                auto env = getJNIEnv();
-                jmethodID initMethod = env->GetStaticMethodID(gdprManager, "Initialize", "()V");
-                if (!initMethod) {
-                    logError("Initialize Java method not Found");
-                    return;
-                }
-                env->CallStaticVoidMethod(gdprManager, initMethod);
+            jmethodID id = env->GetStaticMethodID(gdprManager.get(), method, "()V");
+            if (!id) {
+                env->ExceptionClear();
+                logError("%s Java method not Found", method);
+                return;
+            }
+            env->CallStaticVoidMethod(gdprManager.get(), id);
+            if (AndroidJavaExceptionCleared(env)) {
+                logError("GDPRConsentPolicyManager.%s threw an exception", method);
             }
         }
 
-        virtual void showPrivacyOptionsForm() override {
-            auto gdprManager = getGDPRManager();
-            if (gdprManager) {
-                auto env = getJNIEnv();
-                jmethodID showPrivacyOptions = env->GetStaticMethodID(gdprManager, "ShowPrivacyOptionsForm", "()V");
-                if (!showPrivacyOptions) {
-                    logError("ShowPrivacyOptionsForm Java method not Found");
-                    return;
-                }
-                env->CallStaticVoidMethod(gdprManager, showPrivacyOptions);
-            }
-        }
+        virtual void requestConsent() override { callStatic("Initialize"); }
+
+        virtual void showPrivacyOptionsForm() override { callStatic("ShowPrivacyOptionsForm"); }
     };
 }
 

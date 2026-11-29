@@ -9,7 +9,7 @@
 class AndroidProvider : public Provider { \
 public: \
     AndroidProvider(JNIEnv* jnienv, std::weak_ptr<ads::ProviderCallback> callback, ads::Format format) : \
-        Provider(callback), \
+        Provider(std::move(callback)), \
         jniProvider(java_class_name, jnienv, format, interstitialStatus, rewardedVideoStatus) {} \
     void onAdEvent(int eventType) { \
         eventCallback(static_cast<ads::Event>(eventType)); \
@@ -70,7 +70,7 @@ namespace ads {
             JNIEnv* env = jnienv;
 
             {
-                jclass adsClass = env->FindClass(javaClass);
+                const AndroidLocalRef<jclass> adsClass(env, env->FindClass(javaClass));
                 if (env->ExceptionCheck()) {
                     env->ExceptionClear();
                     logError("Exception during FindClass");
@@ -80,8 +80,7 @@ namespace ads {
                     logError("FindClass returned null");
                     return;
                 }
-                adsGlobalRef = (jclass)env->NewGlobalRef(adsClass);
-                env->DeleteLocalRef(adsClass);
+                adsGlobalRef = (jclass)env->NewGlobalRef(adsClass.get());
                 if (env->ExceptionCheck()) {
                     env->ExceptionClear();
                     logError("Exception during NewGlobalRef");

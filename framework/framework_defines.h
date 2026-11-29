@@ -39,7 +39,8 @@ typedef std::vector<std::unique_ptr<DirContentElement>> DirContentElementArray;
 #ifdef __AKK0RD_SDK_DEBUG_MACRO__
 #define logVA(LogPriority, fmt, ...)  BWrapper::Log(LogPriority, __FILE__, __FUNCTION__, __LINE__, fmt, ##__VA_ARGS__)
 #else
-#define logVA(LogPriority, fmt, ...)
+// Не пустота: `if (x) logError(...); else logDebug(...);` без лога иначе становится `if (x) ; else ;`
+#define logVA(LogPriority, fmt, ...)  ((void)0)
 #endif
 
 #define logVerbose(fmt, ...)  logVA(BWrapper::LogPriority::Verbose , fmt, ##__VA_ARGS__)

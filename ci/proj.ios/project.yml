@@ -116,7 +116,17 @@ targets:
         # SDK требует беззнаковый char, как в приложениях на нём
         GCC_CHAR_IS_UNSIGNED_CHAR: "YES"
 
+# Все схемы явно: если в проекте есть хоть одна общая схема (CiBillingTests), xcodebuild не создаёт схемы остальных
+# таргетов сам, и сборка CiTest / CiTestSDL в CI падала с "does not contain a scheme"
 schemes:
+  CiTest:
+    build:
+      targets:
+        CiTest: all
+  CiTestSDL:
+    build:
+      targets:
+        CiTestSDL: all
   CiBillingTests:
     build:
       targets:

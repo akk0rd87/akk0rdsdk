@@ -88,6 +88,7 @@ class AndroidPlatformWrapper : public PlatformWrapper, public MessageBoxCallback
         DIR* dir = opendir(Dir);
 
         if (dir != nullptr) {
+            // NOLINTNEXTLINE(concurrency-mt-unsafe): поток каталога свой у каждого вызова, а readdir в bionic безопасен для разных потоков каталога
             while ((entry = readdir(dir)) != nullptr) {
                 auto Name = std::string(entry->d_name);
                 if ((Name != "." && Name != "..") || (DT_DIR != entry->d_type)) {
@@ -155,18 +156,19 @@ class AndroidPlatformWrapper : public PlatformWrapper, public MessageBoxCallback
         // SDL не вызывает setWindowStyle, если по его флагам режим не меняется, а при старте AkkordActivity
         // уже могла применить режим из прошлого запуска — применяем явно, повторный вызов безвреден
         auto env = AndroidWrapper::GetJNIEnv();
-        auto activity = AndroidWrapper::GetActivity();
-        jclass clazz = env->GetObjectClass(activity);
-        jmethodID setWindowStyle = env->GetStaticMethodID(clazz, "setWindowStyle", "(Z)V");
+        const AndroidLocalRef<jobject> activity(env, AndroidWrapper::GetActivity());  // SDL hands a new local reference
+        const AndroidLocalRef<jclass> clazz(env, env->GetObjectClass(activity.get()));
+        jmethodID setWindowStyle = env->GetStaticMethodID(clazz.get(), "setWindowStyle", "(Z)V");
         if (setWindowStyle) {
-            env->CallStaticVoidMethod(clazz, setWindowStyle, Fullscreen ? JNI_TRUE : JNI_FALSE);
+            env->CallStaticVoidMethod(clazz.get(), setWindowStyle, Fullscreen ? JNI_TRUE : JNI_FALSE);
+            if (AndroidJavaExceptionCleared(env)) {
+                logError("setWindowStyle threw an exception");
+            }
         }
         else {
             env->ExceptionClear();
             logError("setWindowStyle Java method not Found");
         }
-        env->DeleteLocalRef(clazz);
-        env->DeleteLocalRef(activity);
     }
 
     virtual AkkordRect vGetWindowSafeArea(AkkordRenderer* CurrentRenderer, AkkordWindow* CurrentWindow) override {
@@ -261,17 +263,18 @@ jobject AndroidWrapper::GetActivity() {
 
 bool AndroidWrapper::CallActivityBooleanMethod(const char* methodName) {
     auto env = GetJNIEnv();
-    auto Activity = GetActivity();
-    jclass clazz(env->GetObjectClass(Activity));
-    jmethodID javaMethod = env->GetMethodID(clazz, methodName, "()Z");
+    const AndroidLocalRef<jobject> Activity(env, GetActivity());  // SDL hands a new local reference
+    const AndroidLocalRef<jclass> clazz(env, env->GetObjectClass(Activity.get()));
+    jmethodID javaMethod = env->GetMethodID(clazz.get(), methodName, "()Z");
     if (nullptr == javaMethod) {
-        env->DeleteLocalRef(Activity);
-        env->DeleteLocalRef(clazz);
+        env->ExceptionClear();  // NoSuchMethodError: the next JNI call with it pending aborts a debug build
         return false;
     }
-    jboolean result = env->CallBooleanMethod(Activity, javaMethod);
-    env->DeleteLocalRef(Activity);
-    env->DeleteLocalRef(clazz);
+    jboolean result = env->CallBooleanMethod(Activity.get(), javaMethod);
+    if (AndroidJavaExceptionCleared(env)) {
+        logError("%s threw an exception", methodName);
+        return false;
+    }
     logDebug("%s %d", methodName, result == JNI_TRUE);
     return result == JNI_TRUE;
 }

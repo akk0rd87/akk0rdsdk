@@ -12,11 +12,11 @@
 #include "android_javautf8_string.h"
 
 #ifndef logError
-#define logError(fmt, ...)
+#define logError(fmt, ...) ((void)0)
 #endif
 
 #ifndef logWarning
-#define logWarning(fmt, ...)
+#define logWarning(fmt, ...) ((void)0)
 #endif
 
 class MessageBoxCallback {
@@ -60,19 +60,17 @@ public:
         jmethodID GetInternalWriteDir = getJavaStaticMethod(jniEnv, AndroidWrapperState.UtilsClass, "GetInternalWriteDir", "()Ljava/lang/String;", true);
         //jmethodID GetInternalDir      = getJavaStaticMethod(jniEnv, AndroidWrapperState.UtilsClass, "GetInternalDir", "()Ljava/lang/String;", true);
 
-        // кешируем язык
-        jstring jstrLang = (jstring)jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, GetLanguage);
-        const char* LangStr = jniEnv->GetStringUTFChars(jstrLang, 0);
-        // global variable
-        AndroidWrapperState.sLanguage = std::string(LangStr);
-        jniEnv->ReleaseStringUTFChars(jstrLang, LangStr);
+        // кешируем язык (строку из Java и ссылку на неё отдаём; null - пустая строка, а не падение)
+        AndroidWrapperState.sLanguage = AndroidJavaStringResult(jniEnv, AndroidWrapperState.UtilsClass, GetLanguage);
 
         // кешируем директорию для записи
-        jstring jstrWriteDir = (jstring)jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, GetInternalWriteDir);
-        const char* javaWriteDir = jniEnv->GetStringUTFChars(jstrWriteDir, 0);
-        AndroidWrapperState.sInternalWriteDir = std::string(javaWriteDir);
-        jniEnv->ReleaseStringUTFChars(jstrWriteDir, javaWriteDir);
-        if (AndroidWrapperState.sInternalWriteDir.back() != '/') {
+        AndroidWrapperState.sInternalWriteDir = AndroidJavaStringResult(jniEnv, AndroidWrapperState.UtilsClass, GetInternalWriteDir);
+        // пусто (Java вернула null или бросила исключение) - не подставляем "/": сохранения в корень тихо не
+        // запишутся, а так видно в логе
+        if (AndroidWrapperState.sInternalWriteDir.empty()) {
+            logError("AndroidWrapper GetInternalWriteDir returned nothing: no directory to write to");
+        }
+        else if (AndroidWrapperState.sInternalWriteDir.back() != '/') {
             AndroidWrapperState.sInternalWriteDir += "/";
         }
 
@@ -122,25 +120,12 @@ public:
         jint value = jniEnv->CallStaticIntMethod(AndroidWrapperState.UtilsClass, AndroidWrapperState.midMkDir, url_jstring.get());
         int retval = (int)value;
 
-        switch (retval)
-        {
-        case 0:
+        if (retval == 0) {
             return true;
-            break;
-        case 1:
-            logError("Directory create error %s", Dir);
-            return false;
-            break;
-        case 2:
-            logError("Directory create error %s. File with the same name exists", Dir);
-            return false;
-            break;
-        default:
-            logError("Directory create error %s. Unknown error", Dir);
-            return false;
-            break;
-        };
-
+        }
+        // Одна строка лога с причиной, а не switch: ветки отличались только текстом, и без лога (релиз) были одинаковыми
+        [[maybe_unused]] const char* reason = retval == 1 ? "" : retval == 2 ? ". File with the same name exists" : ". Unknown error";
+        logError("Directory create error %s%s", Dir, reason);
         return false;
     }
 
@@ -217,11 +202,9 @@ public:
             return "Unknown";
         }
 
-        jstring jstrVersion = (jstring)jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAppVersionCode);
-        const char* VersionStr = jniEnv->GetStringUTFChars(jstrVersion, 0);
-        const std::string versionString(VersionStr);
-        jniEnv->ReleaseStringUTFChars(jstrVersion, VersionStr);
-        return versionString;
+        // как и без метода: "Unknown", если Java вернула null или бросила исключение
+        const std::string versionCode = AndroidJavaStringResult(jniEnv, AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAppVersionCode);
+        return versionCode.empty() ? "Unknown" : versionCode;
     }
 
     std::string getAppVersionName() {
@@ -230,11 +213,8 @@ public:
             return "Unknown";
         }
 
-        jstring jstrVersion = (jstring)jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAppVersionName);
-        const char* VersionStr = jniEnv->GetStringUTFChars(jstrVersion, 0);
-        const std::string versionString(VersionStr);
-        jniEnv->ReleaseStringUTFChars(jstrVersion, VersionStr);
-        return versionString;
+        const std::string versionName = AndroidJavaStringResult(jniEnv, AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAppVersionName);
+        return versionName.empty() ? "Unknown" : versionName;
     }
 
     bool showToast(const char* Message, int Duration, int Gravity, int xOffset, int yOffset) {
@@ -363,7 +343,7 @@ private:
     } AndroidWrapperState;
 
     jclass getJavaClass(JNIEnv* Env, const char* ClassName, bool PrintTraceOnError) {
-        jclass localClass = Env->FindClass(ClassName);
+        const AndroidLocalRef<jclass> localClass(Env, Env->FindClass(ClassName));
         if (Env->ExceptionCheck()) {
             logWarning("Java class %s not found", ClassName);
             if (PrintTraceOnError) {
@@ -372,9 +352,7 @@ private:
             Env->ExceptionClear();
             return nullptr;
         }
-        jclass globalClass = reinterpret_cast<jclass>(Env->NewGlobalRef(localClass));
-        Env->DeleteLocalRef(localClass);
-        return globalClass;
+        return reinterpret_cast<jclass>(Env->NewGlobalRef(localClass.get()));
     }
 
     jmethodID getJavaStaticMethod(JNIEnv* Env, jclass& JavaClass, const char* MethodName, const char* Signature, bool PrintTraceOnError) {
@@ -397,7 +375,7 @@ private:
                 return;
             }
 
-            jobject jAssetsMgr = (jobject)jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAssetManager);
+            const AndroidLocalRef<jobject> jAssetsMgr(jniEnv, jniEnv->CallStaticObjectMethod(AndroidWrapperState.UtilsClass, AndroidWrapperState.midGetAssetManager));
             if (!jAssetsMgr) {
                 logError("AndroidWrapper GetAssetManager returned null");
                 return;
@@ -405,8 +383,7 @@ private:
             // AAssetManager* живёт, пока жив Java-объект AssetManager: держим на него глобальную ссылку весь процесс.
             // Без неё объект мог быть освобождён (поворот + диплинк в JCross), и openAsset падал на разрушенном
             // мьютексе: "pthread_mutex_lock called on a destroyed mutex"
-            AndroidWrapperState.AssetMgrRef = jniEnv->NewGlobalRef(jAssetsMgr);
-            jniEnv->DeleteLocalRef(jAssetsMgr);
+            AndroidWrapperState.AssetMgrRef = jniEnv->NewGlobalRef(jAssetsMgr.get());
             AndroidWrapperState.AssetMgr = AAssetManager_fromJava(jniEnv, AndroidWrapperState.AssetMgrRef);
         }
     }

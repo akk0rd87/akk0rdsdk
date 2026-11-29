@@ -13,6 +13,43 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S utests -B utests/build && cmake --build utests/build && ctest --test-dir utests/build
 
+  # Санитайзеры: utests и код framework/, который они выполняют, под ASan (с поиском утечек) и UBSan; любая находка
+  # роняет тест. gtest - без санитайзеров
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update  # списки пакетов образа runner устаревают
+          sudo apt-get install -y --no-install-recommends libclang-rt-18-dev ninja-build
+      - run: |
+          cmake -S utests -B build-asan -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DAKKORD_SANITIZE=ON
+          cmake --build build-asan
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ctest --test-dir build-asan --output-on-failure
+
+  # Статический анализ C++ SDK - только framework/ (SDL и остальное из libraries/ не проверяется; ci/lint.sh):
+  # clang-tidy (framework/.clang-tidy) и cppcheck по общему коду, предупреждения компилятора на gcc и clang.
+  # Android-код проверяет clang-tidy из NDK в задаче build-googlePlay. Любое замечание роняет задачу
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-tidy cppcheck ninja-build
+      - name: clang-tidy, cppcheck
+        run: |
+          cmake -S ci/proj.lint -B build-lint -G Ninja -DCMAKE_CXX_COMPILER=clang++
+          bash ci/lint.sh build-lint
+      - name: Compiler warnings (gcc, clang)
+        run: |
+          status=0
+          for cxx in g++ clang++; do
+            cmake -S ci/proj.lint -B "build-$cxx" -G Ninja -DCMAKE_CXX_COMPILER=$cxx
+            bash ci/lint.sh --warnings "build-$cxx" || status=1
+          done
+          exit $status
+
   sdl-build:
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +73,11 @@ jobs:
           export AKKORD_SDK_HOME=${GITHUB_WORKSPACE}
           # юнит-тесты логики покупок (framework/billing/googleplay_test) - без нативной части, секунды
           ci/proj.android/gradlew --no-daemon app:testGooglePlayDebugUnitTest app:assembleGooglePlayRelease -p ci/proj.android
+      # clang-tidy из NDK по Android-коду framework/ (JNI, обёртка платформы, реклама, GDPR): база компиляции этой сборки
+      - name: clang-tidy (Android code of framework/)
+        run: |
+          db=$(find ci/proj.android/app/.cxx -name compile_commands.json -path '*arm64-v8a*' | head -n 1)
+          bash ci/lint.sh --android "$(dirname "$db")"
 
   build-ruStore:
     runs-on: ubuntu-latest

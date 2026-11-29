@@ -40,6 +40,10 @@ final class StoreKit2BillingTests: XCTestCase {
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
+        // clearTransactions тестовый магазин применяет не сразу: на занятой машине CI currentEntitlements успевал отдать
+        // покупку предыдущего теста, и тест «без покупок» видел «restored» (CI GitHub 2026-11-29). Ждём чистого магазина
+        // здесь, для всех тестов, а события, пришедшие за это время, ниже сбрасываются
+        try await waitForNoEntitlements()
         lastToken = nil
         Self.current = self
         events = []
@@ -157,6 +161,10 @@ final class StoreKit2BillingTests: XCTestCase {
     func testARefundedPurchaseIsNotRestored() async throws {
         let bought = try await buyOutsideTheBilling(nonConsumable)
         try session.refundTransaction(identifier: try XCTUnwrap(UInt(String(bought))))
+        // Возврат тестовый магазин применяет не сразу: на занятой машине CI currentEntitlements успевал отдать
+        // покупку ещё без revocationDate, и тест падал, хотя реализация возвращённые покупки пропускает (CI GitHub
+        // 2026-11-29). Ждём, пока возврат увидит сам StoreKit, - покупка «возвращена до запуска игры»
+        try await waitForRevocation(of: bought)
 
         await billing.reportEntitlements()
 
@@ -205,12 +213,68 @@ final class StoreKit2BillingTests: XCTestCase {
 
     /// Покупка мимо реализации (например, на другом устройстве): в StoreKit она есть, события ещё не было
     /// Отдаёт id покупки: возвращать деньги надо именно за неё (см. `lastToken`)
+    /// Только для непотребляемых: потребляемых `currentEntitlements` не держит, и ожидание ниже не дождалось бы
     @discardableResult
     private func buyOutsideTheBilling(_ sku: String) async throws -> UInt64 {
         guard #available(iOS 17, *) else { throw XCTSkip("needs iOS 17") }
         let transaction = try await session.buyProduct(identifier: sku)
         await transaction.finish()
+        // Покупку, сделанную мимо приложения, StoreKit отдаёт в `currentEntitlements` не сразу: сначала она есть
+        // только в тестовом магазине, а список действующих покупок обновляется позже - тогда же, когда она
+        // приходит слушателю `Transaction.updates`. `testLaunchRestoresANonConsumableBoughtElsewhere` спрашивал
+        // список раньше этого и видел «entitlements: none» (измерено 2026-11-29: запрос в 12.375, доставка в
+        // 13.093; CI GitHub падал так же). Соседний тест кнопки «Восстановить» проходил только потому, что
+        // `restorePurchases` начинается с `AppStore.sync()`, а он список и обновляет. Ждём здесь: «куплено на
+        // другом устройстве» - это состояние, которое должен видеть сам StoreKit, иначе проверять нечего
+        try await waitForEntitlement(sku)
         return transaction.id
+    }
+
+    /// Ждёт, пока StoreKit начнёт отдавать покупку в `currentEntitlements` (см. `buyOutsideTheBilling`)
+    private func waitForEntitlement(_ sku: String, seconds: TimeInterval = 30) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            for await result in Transaction.currentEntitlements {
+                if case .verified(let transaction) = result, transaction.productID == sku,
+                   transaction.revocationDate == nil {
+                    return
+                }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        } while Date() < deadline
+        XCTFail("StoreKit did not show purchase \(sku) among current entitlements in \(Int(seconds)) s")
+    }
+
+    /// Ждёт, пока у тестового магазина не останется действующих покупок (clearTransactions применяется асинхронно)
+    private func waitForNoEntitlements(seconds: TimeInterval = 30) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        var left: [String] = []
+        repeat {
+            left = []
+            for await result in Transaction.currentEntitlements {
+                if case .verified(let transaction) = result, transaction.revocationDate == nil {
+                    left.append(transaction.productID)
+                }
+            }
+            if left.isEmpty { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        } while Date() < deadline
+        XCTFail("the test store still has purchases after clearTransactions: \(left)")
+    }
+
+    /// Ждёт, пока StoreKit отметит покупку возвращённой (revocationDate): refundTransaction тестового магазина
+    /// применяется асинхронно
+    private func waitForRevocation(of id: UInt64, seconds: TimeInterval = 30) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            for await result in Transaction.all {
+                if case .verified(let transaction) = result, transaction.id == id, transaction.revocationDate != nil {
+                    return
+                }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("StoreKit did not mark purchase \(id) refunded in \(Int(seconds)) s")
     }
 
     private func lastToken(of sku: String) -> String? {

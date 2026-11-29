@@ -1,0 +1,23 @@
+# clang-tidy для C++ SDK (только framework/): ci/lint.sh, задача lint в .github/workflows/actions.yml. Включено то, что
+# ищет ошибки: bugprone, performance, concurrency и статический анализатор clang; стиль не проверяется.
+# Выключено, и почему (каждую пробовали на коде 2026-11-29, давали только шум):
+#   bugprone-reserved-identifier                  - защитные макросы заголовков __AKK0RD_SDK_..._H__ во всём SDK и в играх
+#   bugprone-easily-swappable-parameters          - (int x, int y), (float w, float h) повсюду в 2D-коде
+#   bugprone-narrowing-conversions                - int <-> float и size_t в координатах и размерах
+#   bugprone-implicit-widening-of-multiplication-result - w * h * 4 байт картинки: произведение небольшое
+#   performance-enum-size                         - размер enum здесь не важен
+# Найденное, но не ошибка, - NOLINT(проверка): причина на строке; проверку целиком выключать только здесь, с причиной.
+# Файлы не из framework/ (SDL и остальное из libraries/, хоть и через framework/../libraries) отсекает ci/lint.sh.
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  concurrency-*,
+  clang-analyzer-*,
+  -bugprone-reserved-identifier,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -performance-enum-size
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/framework/'

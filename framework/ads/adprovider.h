@@ -5,6 +5,7 @@
 #include "adformat.h"
 #include "adunitstatus.h"
 #include <string>
+#include <utility>
 
 namespace ads {
     using timeMS = decltype(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
@@ -12,7 +13,7 @@ namespace ads {
     class Provider {
     public:
         Provider(std::weak_ptr<ProviderCallback> callback, timeMS interstitialLoadDelaySeconds = 1, timeMS rewardedVideoLoadDelaySeconds = 1) :
-            callback(callback),
+            callback(std::move(callback)),
             lastIntLoadTime(0),
             lastRewLoadTime(0),
             currentInterstitialUnit(std::numeric_limits<std::vector<Unit>::size_type>::max()),

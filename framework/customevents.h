@@ -13,7 +13,7 @@ public:
         SDL_Event Event;
         Event.user.type = msgBox::GetEventCode();
         Event.user.code = (Sint32)Code;
-        Event.user.data1 = (void*)(uintptr_t)Result;
+        Event.user.data1 = (void*)(uintptr_t)Result;  // NOLINT(performance-no-int-to-ptr): SDL-событие несёт число в data1
         SDL_PushEvent(&Event);
     };
 };
