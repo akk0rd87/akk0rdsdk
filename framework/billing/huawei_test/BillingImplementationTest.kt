@@ -100,7 +100,7 @@ class BillingImplementationTest {
         )
         hms.owned[consumable] = ok to listOf(purchase("t4", "coins", consumable))
         billing.restorePurchases()
-        assertEquals(listOf("owned $nonConsumable", "owned $consumable"), hms.calls)
+        assertEquals(listOf("isEnvReady", "owned $nonConsumable", "owned $consumable"), hms.calls)
         assertEquals(listOf("restored no_ads t1", "restored coins t4", "restore finished true"), events.log)
     }
 
@@ -110,6 +110,32 @@ class BillingImplementationTest {
         hms.owned[consumable] = OrderStatusCode.ORDER_STATE_NET_ERROR to emptyList()
         billing.restorePurchases()
         assertEquals(listOf("restored no_ads t1", "restore finished false"), events.log)
+    }
+
+    @Test
+    fun restore_without_a_huawei_account_signs_in_then_restores() {
+        hms.environment = OrderStatusCode.ORDER_HWID_NOT_LOGIN
+        hms.owned[nonConsumable] = ok to listOf(purchase("t1", "no_ads"))
+        billing.restorePurchases()
+        assertEquals(listOf("isEnvReady", "signIn", "owned $nonConsumable", "owned $consumable"), hms.calls)
+        assertEquals(listOf("restored no_ads t1", "restore finished true"), events.log)
+    }
+
+    @Test
+    fun restore_with_a_cancelled_sign_in_fails_and_asks_nothing_more() {
+        hms.environment = OrderStatusCode.ORDER_HWID_NOT_LOGIN
+        hms.signInCode = OrderStatusCode.ORDER_STATE_CANCEL
+        billing.restorePurchases()
+        assertEquals(listOf("isEnvReady", "signIn"), hms.calls)
+        assertEquals(listOf("restore finished false"), events.log)
+    }
+
+    @Test
+    fun restore_where_iap_is_not_there_fails_without_a_window() {
+        hms.environment = OrderStatusCode.ORDER_ACCOUNT_AREA_NOT_SUPPORTED
+        billing.restorePurchases()
+        assertEquals(listOf("isEnvReady"), hms.calls)
+        assertEquals(listOf("restore finished false"), events.log)
     }
 
     // ---- покупка ----
@@ -140,9 +166,10 @@ class BillingImplementationTest {
         hms.environment = OrderStatusCode.ORDER_HWID_NOT_LOGIN
         hms.catalog[nonConsumable] = listOf(product("no_ads"))
         hms.purchaseAnswer = ok to purchase("t1", "no_ads")
+        hms.owned[nonConsumable] = ok to listOf(purchase("t0", "bronze"))  // bought earlier on another device
         billing.purchaseProdItem("no_ads")
-        assertEquals(listOf("isEnvReady", "signIn"), hms.calls.take(2))
-        assertEquals(listOf("bought no_ads t1"), events.log)
+        assertEquals(listOf("isEnvReady", "signIn", "owned $nonConsumable", "owned $consumable"), hms.calls.take(4))
+        assertEquals(listOf("restored bronze t0", "restore finished true", "bought no_ads t1"), events.log)
     }
 
     @Test

@@ -12,8 +12,10 @@ import com.huawei.hms.iap.entity.OrderStatusCode
 // Товары: непотребляемые - restorePurchases сообщает о них при каждом вызове; потребляемые - пока не выданы
 // (consumeProductItem); подписок нет. Вид товара HMS требует при покупке: его берём из запроса товаров (или
 // спрашиваем HMS перед покупкой).
-// При запуске окон нет: не вошёл в аккаунт Huawei - onBillingDisconnected, восстановления нет; вход в аккаунт
-// предлагается только при покупке.
+// При запуске окон нет: не вошёл в аккаунт Huawei - onBillingDisconnected, восстановления на старте нет. Вход в
+// аккаунт предлагается при покупке и при восстановлении, которое попросил игрок (кнопка RESTORE игры): тихое
+// восстановление на старте зовётся только после успешного init, так что окно входа само не появляется. Вошёл - сразу
+// восстанавливаются все покупки (купленное раньше на другом устройстве возвращается и без кнопки).
 // Здесь только решения, вызовы HMS - в HmsGateway (HmsIapGateway); тесты - ../huawei_test/BillingImplementationTest.kt.
 class BillingImplementation(
     val observer: BillingObserver,
@@ -38,8 +40,29 @@ class BillingImplementation(
         }
     }
 
-    // Непотребляемые и потребляемые по очереди; запрос успешен, только если ответили оба
+    // Вошёл ли в аккаунт (иначе - окно входа; отказался - восстановление не удалось), затем купленное
     fun restorePurchases() {
+        hms.checkEnvironment { code ->
+            when (code) {
+                OrderStatusCode.ORDER_STATE_SUCCESS -> queryOwned()
+                OrderStatusCode.ORDER_HWID_NOT_LOGIN -> hms.signIn { signedIn ->
+                    if (OrderStatusCode.ORDER_STATE_SUCCESS == signedIn) {
+                        queryOwned()
+                    } else {
+                        log("signIn: $signedIn")
+                        observer.onPurchasesQueryFinished(false)
+                    }
+                }
+                else -> {
+                    log("restore: isEnvReady $code")
+                    observer.onPurchasesQueryFinished(false)
+                }
+            }
+        }
+    }
+
+    // Непотребляемые и потребляемые по очереди; запрос успешен, только если ответили оба
+    private fun queryOwned() {
         val owned = mutableListOf<HmsPurchase>()
         fun next(index: Int, success: Boolean) {
             if (index == ONE_TIME.size) {
@@ -60,8 +83,14 @@ class BillingImplementation(
         hms.checkEnvironment { code ->
             when (code) {
                 OrderStatusCode.ORDER_STATE_SUCCESS -> buy(productSKU)
+                // Вошёл только что: сначала купленное раньше (его в приложении ещё нет), потом покупка
                 OrderStatusCode.ORDER_HWID_NOT_LOGIN -> hms.signIn { signedIn ->
-                    if (OrderStatusCode.ORDER_STATE_SUCCESS == signedIn) buy(productSKU) else log("signIn: $signedIn")
+                    if (OrderStatusCode.ORDER_STATE_SUCCESS == signedIn) {
+                        queryOwned()
+                        buy(productSKU)
+                    } else {
+                        log("signIn: $signedIn")
+                    }
                 }
                 else -> log("purchase $productSKU: isEnvReady $code")
             }
@@ -109,7 +138,7 @@ class BillingImplementation(
             when (code) {
                 OrderStatusCode.ORDER_STATE_SUCCESS -> purchase?.let { report(it, PURCHASE_BOUGHT) }
                 // Куплено раньше (на другом устройстве): узнать из восстановления
-                OrderStatusCode.ORDER_PRODUCT_OWNED -> restorePurchases()
+                OrderStatusCode.ORDER_PRODUCT_OWNED -> queryOwned()
                 OrderStatusCode.ORDER_STATE_CANCEL -> {}
                 else -> log("purchase $productSKU: $code")
             }
