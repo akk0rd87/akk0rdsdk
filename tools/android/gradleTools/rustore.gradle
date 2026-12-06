@@ -85,7 +85,11 @@ def requestLastRustoreVersionCode = { appId ->
             .findAll { it.versionStatus != "DRAFT" && it.versionCode != null }
             .collect { it.versionCode.toString().toInteger() }
     if (codes.isEmpty()) {
-        throw new Exception("Rustore getVersions: no published versions with versionCode")
+        // Первая версия приложения: опубликованных ещё нет (черновик с файлом бывает - его пересоздаёт
+        // uploadRuStoreDraft). Ошибка здесь роняла настройку Gradle целиком - и вместе с ней публикацию
+        // в другие магазины той же сборки.
+        println("rustoreVersionCode: no published versions yet, newVersionCode: 1")
+        return 1
     }
     def lastVersionCode = codes.max()
     def newVersionCode = lastVersionCode + 1
