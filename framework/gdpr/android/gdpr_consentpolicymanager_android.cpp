@@ -21,7 +21,11 @@ namespace GDPRConsentPolicy {
 
         // A static method of GDPRConsentPolicyManager: the class's reference freed after the call (it was left at every
         // call before), a failed lookup's Java exception cleared (a JNI call with one pending aborts a debug build)
-        void callStatic(const char* method) {
+        void callStatic(const char* method) { callStaticWith(method, "()V"); }
+
+        // The same with the arguments of the method's JNI signature (HoldForm: "(Z)V", a jboolean)
+        template <class... Args>
+        void callStaticWith(const char* method, const char* signature, Args... args) {
             auto env = getJNIEnv();
             const AndroidLocalRef<jclass> gdprManager(env, env->FindClass("org/akkord/lib/GDPRConsentPolicyManager"));
             if (!gdprManager) {
@@ -29,13 +33,13 @@ namespace GDPRConsentPolicy {
                 logError("gdprManager not Found");
                 return;
             }
-            jmethodID id = env->GetStaticMethodID(gdprManager.get(), method, "()V");
+            jmethodID id = env->GetStaticMethodID(gdprManager.get(), method, signature);
             if (!id) {
                 env->ExceptionClear();
                 logError("%s Java method not Found", method);
                 return;
             }
-            env->CallStaticVoidMethod(gdprManager.get(), id);
+            env->CallStaticVoidMethod(gdprManager.get(), id, args...);
             if (AndroidJavaExceptionCleared(env)) {
                 logError("GDPRConsentPolicyManager.%s threw an exception", method);
             }
@@ -46,6 +50,10 @@ namespace GDPRConsentPolicy {
         virtual void showPrivacyOptionsForm() override { callStatic("ShowPrivacyOptionsForm"); }
 
         virtual void requestConsentAgain() override { callStatic("RequestAgain"); }
+
+        virtual void holdConsentForm(bool hold) override {
+            callStaticWith("HoldForm", "(Z)V", static_cast<jboolean>(hold ? JNI_TRUE : JNI_FALSE));
+        }
     };
 }
 

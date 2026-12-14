@@ -112,41 +112,20 @@ namespace GDPRConsentPolicy {
                             return;
                         }
 
-                        void (^afterFormHandling)(void) = ^{
-                            if (UMPConsentInformation.sharedInstance.canRequestAds) {
-                                requestTrackingAuthorizationIfNeeded(^{
-                                    sendCallback();
-                                });
-                            }
-
-                            if(isPrivacyOptionsRequired()) {
-                                setPrivacyOptionsRequired();
-                            }
-                        };
-
-                        // Looked up here (not captured when requestConsent() was called) because
-                        // this completion fires after a network round trip; on SwiftUI's
-                        // scene-based lifecycle, requestConsent() typically runs from
-                        // application(_:didFinishLaunchingWithOptions:), before any window
-                        // exists, so a value captured up front would still be nil here.
-                        UIViewController *rootController = akkordRootViewController();
-                        if (!rootController) {
-                            // No form to present without a root view controller, but ads can
-                            // still be unlocked if one isn't actually required.
-                            afterFormHandling();
+                        if (!formHeld.load()) {
+                            presentFormIfRequired();  // как было всегда: удержания не включали
                             return;
                         }
-
-                        [UMPConsentForm loadAndPresentIfRequiredFromViewController:rootController
-                            completionHandler:^(NSError *loadAndPresentError) {
-                                if (loadAndPresentError) {
-                                    // Consent gathering failed.
-                                    NSLog(@"Error: %@", loadAndPresentError.localizedDescription);
-                                    return;
-                                }
-
-                                afterFormHandling();
-                            }];
+                        // Придержана (holdConsentForm): решается на главной очереди, где удержание снимают. Форма
+                        // нужна - запомнить, покажет снятие удержания; не нужна - колбэки сразу, как без удержания.
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            if (formHeld.load() && UMPConsentInformation.sharedInstance.consentStatus == UMPConsentStatusRequired) {
+                                NSLog(@"GDPR: the consent form is held, shown when released");
+                                formKept = true;
+                                return;
+                            }
+                            presentFormIfRequired();
+                        });
                     }];
 
             // Согласие уже получено при прошлом запуске: реклама не ждёт сети (и работает без неё),
@@ -156,6 +135,61 @@ namespace GDPRConsentPolicy {
                     sendCallback();
                 });
             }
+        }
+
+        // Удержание формы (holdConsentForm): флаг - с любого потока, запомненный ответ - только на главной очереди
+        std::atomic<bool> formHeld{false};
+        bool formKept = false;
+
+        virtual void holdConsentForm(bool hold) override {
+            formHeld.store(hold);  // сразу: ответ, который уже в пути, его увидит (и проверит ещё раз на главной очереди)
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (formHeld.load() || !formKept) {
+                    return;
+                }
+                formKept = false;
+                NSLog(@"GDPR: the held consent form is shown");
+                presentFormIfRequired();
+            });
+        }
+
+        // Форма, где ответ её требует, затем колбэки (формы не нужно - сразу)
+        void presentFormIfRequired() {
+            void (^afterFormHandling)(void) = ^{
+                if (UMPConsentInformation.sharedInstance.canRequestAds) {
+                    requestTrackingAuthorizationIfNeeded(^{
+                        sendCallback();
+                    });
+                }
+
+                if(isPrivacyOptionsRequired()) {
+                    setPrivacyOptionsRequired();
+                }
+            };
+
+            // Looked up here (not captured when requestConsent() was called) because
+            // this completion fires after a network round trip; on SwiftUI's
+            // scene-based lifecycle, requestConsent() typically runs from
+            // application(_:didFinishLaunchingWithOptions:), before any window
+            // exists, so a value captured up front would still be nil here.
+            UIViewController *rootController = akkordRootViewController();
+            if (!rootController) {
+                // No form to present without a root view controller, but ads can
+                // still be unlocked if one isn't actually required.
+                afterFormHandling();
+                return;
+            }
+
+            [UMPConsentForm loadAndPresentIfRequiredFromViewController:rootController
+                completionHandler:^(NSError *loadAndPresentError) {
+                    if (loadAndPresentError) {
+                        // Consent gathering failed.
+                        NSLog(@"Error: %@", loadAndPresentError.localizedDescription);
+                        return;
+                    }
+
+                    afterFormHandling();
+                }];
         }
 
         virtual void showPrivacyOptionsForm() override {

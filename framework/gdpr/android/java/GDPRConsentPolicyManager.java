@@ -16,6 +16,9 @@ public class GDPRConsentPolicyManager {
     private static org.akkord.lib.GDPRConsentPolicyObserver gdprConsentPolicyObserver = null;
     private static ConsentInformation consentInformation = null;
     private static native void GDPRCallback(int Code);
+    // HoldForm: the form held back (written on any thread), a "form needed" answer kept meanwhile (the UI thread only)
+    private static volatile boolean formHeld = false;
+    private static boolean formKept = false;
 
     public static final int GDPR_CONSENT_GATHERED = 0;
     public static final int PRIVACY_OPTIONS_REQUIRED = 1;
@@ -86,6 +89,33 @@ public class GDPRConsentPolicyManager {
         }
     }
 
+    // Holds the consent form back (hold = true): a "form needed" answer that comes meanwhile does not show it but is
+    // kept; released (hold = false), the kept form is shown at once, once. A game keeps the window out of a battle with
+    // it (the request is asynchronous: on a slow network its answer comes when the battle is already on). A form already
+    // shown stays; an answer that needs no form (the consent there, no law asking) does not wait - the callbacks come as
+    // before. Any thread, before Initialize and after. New (2026-12-14, Pixel Tanks): nothing changes for who never calls it.
+    public static void HoldForm(final boolean hold) {
+        try {
+            formHeld = hold;  // at once: an answer on its way sees it (and checks it again on the UI thread)
+            org.akkord.lib.Utils.GetContext().runOnUiThread(() -> {
+                try {
+                    if (formHeld || !formKept) {
+                        return;
+                    }
+                    formKept = false;
+                    Log.d(TAG, "GDPRConsentPolicyManager: the held form is shown");
+                    private_LoadAndShowForm();
+                }
+                catch(Exception e) {
+                    Utils.handleException(e, "HoldForm: runOnUiThread");
+                }
+            });
+        }
+        catch(Exception e) {
+            Utils.handleException(e, "HoldForm");
+        }
+    }
+
     public static void ShowPrivacyOptionsForm() {
         try {
             org.akkord.lib.Utils.GetContext().runOnUiThread(() -> {
@@ -134,27 +164,26 @@ public class GDPRConsentPolicyManager {
         consentInformation.requestConsentInfoUpdate(
             org.akkord.lib.Utils.GetContext(),
             params,
-            (OnConsentInfoUpdateSuccessListener) () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(
-                org.akkord.lib.Utils.GetContext(),
-                (OnConsentFormDismissedListener) loadAndShowError -> {
-                    if (loadAndShowError != null) {
-                        // Consent gathering failed.
-                        Log.w(TAG, String.format("%s: %s",
-                            loadAndShowError.getErrorCode(),
-                            loadAndShowError.getMessage()));
-                    }
-
-                    // Consent has been gathered.
-                    if (consentInformation.canRequestAds()) {
-                        Log.d(TAG, "GDPR: Consent has been gathered from callback function");
-                        private_GDPRConsentReceived();
-                    }
-
-                    if (isPrivacyOptionsRequired()) {
-                        private_SetPrivacyOptionsRequired();
-                    }
+            (OnConsentInfoUpdateSuccessListener) () -> {
+                if (!formHeld) {
+                    private_LoadAndShowForm();  // as it always was: never held
+                    return;
                 }
-            ),
+                // Held (HoldForm): decided on the UI thread, where the hold is released
+                org.akkord.lib.Utils.GetContext().runOnUiThread(() -> {
+                    try {
+                        if (formHeld && consentInformation.getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED) {
+                            Log.d(TAG, "GDPR: the consent form is held, shown when released");
+                            formKept = true;
+                            return;
+                        }
+                        private_LoadAndShowForm();
+                    }
+                    catch(Exception e) {
+                        Utils.handleException(e, "requestConsentInfoUpdate: held");
+                    }
+                });
+            },
             (OnConsentInfoUpdateFailureListener) requestConsentError -> {
             // Consent gathering failed.
             Log.w(TAG, String.format("%s: %s",
@@ -168,6 +197,31 @@ public class GDPRConsentPolicyManager {
         } else {
             Log.d(TAG, "GDPR: consentInformation.canRequestAds returned false");
         }
+    }
+
+    // The form where the answer wants it, then the callbacks (the dismissed listener comes at once without a form)
+    private static void private_LoadAndShowForm() {
+        UserMessagingPlatform.loadAndShowConsentFormIfRequired(
+            org.akkord.lib.Utils.GetContext(),
+            (OnConsentFormDismissedListener) loadAndShowError -> {
+                if (loadAndShowError != null) {
+                    // Consent gathering failed.
+                    Log.w(TAG, String.format("%s: %s",
+                        loadAndShowError.getErrorCode(),
+                        loadAndShowError.getMessage()));
+                }
+
+                // Consent has been gathered.
+                if (consentInformation.canRequestAds()) {
+                    Log.d(TAG, "GDPR: Consent has been gathered from callback function");
+                    private_GDPRConsentReceived();
+                }
+
+                if (isPrivacyOptionsRequired()) {
+                    private_SetPrivacyOptionsRequired();
+                }
+            }
+        );
     }
 
     private static boolean isPrivacyOptionsRequired() {
