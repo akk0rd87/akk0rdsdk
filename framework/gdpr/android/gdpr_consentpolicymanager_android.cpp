@@ -44,6 +44,8 @@ namespace GDPRConsentPolicy {
         virtual void requestConsent() override { callStatic("Initialize"); }
 
         virtual void showPrivacyOptionsForm() override { callStatic("ShowPrivacyOptionsForm"); }
+
+        virtual void requestConsentAgain() override { callStatic("RequestAgain"); }
     };
 }
 

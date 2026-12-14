@@ -63,7 +63,22 @@ namespace GDPRConsentPolicy {
 
         virtual void requestConsent() override {
             callBackSent.store(false);
+            request();
+        }
 
+        // Ещё раз, если согласие так и не пришло (запрос при старте не дошёл - не было сети): тот же путь, колбэк -
+        // один раз, как после initialize. Пришло - ничего; пришло и ждёт ответа на ATT (canRequestAds) - тоже.
+        virtual void requestConsentAgain() override {
+            if (!requestedOnce.load() || callBackSent.load() || UMPConsentInformation.sharedInstance.canRequestAds) {
+                return;
+            }
+            request();
+        }
+
+        std::atomic<bool> requestedOnce{false};
+
+        void request() {
+            requestedOnce.store(true);
             // Create a UMPRequestParameters object.
             UMPRequestParameters *parameters = [[UMPRequestParameters alloc] init];
             // Set tag for under age of consent. NO means users are not under age of consent.

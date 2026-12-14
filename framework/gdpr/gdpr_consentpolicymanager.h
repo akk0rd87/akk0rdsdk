@@ -16,6 +16,11 @@ namespace GDPRConsentPolicy {
         }
 
         virtual void showPrivacyOptionsForm() = 0;
+
+        // Спросить согласие ещё раз, если ответа так и не было (первый запрос при старте не дошёл - не было сети -,
+        // формы не было, реклама не запущена): те же колбэки, что дал initialize. Если согласие уже пришло или
+        // initialize не вызывали - ничего не делает. Новое (2026-12-14, Pixel Tanks): кто не зовёт - всё как раньше.
+        virtual void requestConsentAgain() {}
     protected:
         Manager() {}
         void onGDPRConsentGathered() {

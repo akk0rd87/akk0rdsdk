@@ -71,6 +71,21 @@ public class GDPRConsentPolicyManager {
         }
     }
 
+    // Asks again if the consent has not come since Initialize (its request found no network): nothing once it has come
+    // (the ads are started) or before Initialize. The same callbacks: GDPR_CONSENT_GATHERED once, as after Initialize.
+    public static void RequestAgain() {
+        try {
+            if (consentInformation == null || isMobileAdsInitializeCalled.get()) {
+                return;
+            }
+            Log.d(TAG, "GDPRConsentPolicyManager: RequestAgain");
+            private_Request();
+        }
+        catch(Exception e) {
+            Utils.handleException(e, "RequestAgain");
+        }
+    }
+
     public static void ShowPrivacyOptionsForm() {
         try {
             org.akkord.lib.Utils.GetContext().runOnUiThread(() -> {
@@ -97,7 +112,10 @@ public class GDPRConsentPolicyManager {
     private static void private_Initialize() {
         Log.d(TAG, "GDPRConsentPolicyManager: Initialize");
         isMobileAdsInitializeCalled.set(false);
+        private_Request();
+    }
 
+    private static void private_Request() {
         //ConsentDebugSettings debugSettings = new ConsentDebugSettings.Builder(org.akkord.lib.Utils.GetContext())
         //    .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
         //    .addTestDeviceHashedId("42C1FEAB41C4B5C89BEA61FD2014F48B")
