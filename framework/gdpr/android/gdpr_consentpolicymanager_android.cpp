@@ -1,4 +1,5 @@
 #include "basewrapper.h"
+#include <atomic>
 #include <jni.h>
 #include "../gdpr_consentpolicymanager.h"
 #include "core/platformwrapper/android/android_wrapper.h"
@@ -14,7 +15,14 @@ namespace GDPRConsentPolicy {
         void setPrivacyOptionsRequiredFromJava() {
             setPrivacyOptionsRequired();
         }
+
+        // The form (or the privacy options') shown or gone: Java tells it on the UI thread, the game asks on its own
+        void formOnScreenFromJava(bool on) { formOnScreen.store(on); }
+
+        virtual bool consentFormOnScreen() override { return formOnScreen.load(); }
     private:
+        std::atomic<bool> formOnScreen{false};
+
         JNIEnv* getJNIEnv() {
             return AndroidWrapper::GetJNIEnv();
         }
@@ -68,6 +76,8 @@ extern "C" {
         switch (Code) {
         case 0: androidGDPRManager.onGDPRConsentGatheredFromJava(); break;
         case 1: androidGDPRManager.setPrivacyOptionsRequiredFromJava(); break;
+        case 2: androidGDPRManager.formOnScreenFromJava(true); break;   // FORM_SHOWN
+        case 3: androidGDPRManager.formOnScreenFromJava(false); break;  // FORM_GONE
         default:
             break;
         }

@@ -68,8 +68,14 @@ namespace GDPRConsentPolicy {
 
         // Ещё раз, если согласие так и не пришло (запрос при старте не дошёл - не было сети): тот же путь, колбэк -
         // один раз, как после initialize. Пришло - ничего; пришло и ждёт ответа на ATT (canRequestAds) - тоже.
+        // Пока форма грузится, ждёт снятия удержания или на экране (formBusy) - тоже ничего: второй ответ открыл бы
+        // вторую форму поверх первой.
         virtual void requestConsentAgain() override {
             if (!requestedOnce.load() || callBackSent.load() || UMPConsentInformation.sharedInstance.canRequestAds) {
+                return;
+            }
+            if (formBusy.load()) {
+                NSLog(@"GDPR: a consent form is on its way or on screen - not asked again");
                 return;
             }
             request();
@@ -112,19 +118,18 @@ namespace GDPRConsentPolicy {
                             return;
                         }
 
-                        if (!formHeld.load()) {
-                            presentFormIfRequired();  // как было всегда: удержания не включали
+                        if (!holdUsed.load()) {
+                            presentFormIfRequired();  // как было всегда: holdConsentForm не звали
                             return;
                         }
-                        // Придержана (holdConsentForm): решается на главной очереди, где удержание снимают. Форма
-                        // нужна - запомнить, покажет снятие удержания; не нужна - колбэки сразу, как без удержания.
+                        // holdConsentForm звали: форма грузится отдельно от показа, решается на главной очереди, где
+                        // удержание снимают. Форма не нужна - колбэки сразу, как всегда.
                         dispatch_async(dispatch_get_main_queue(), ^{
-                            if (formHeld.load() && UMPConsentInformation.sharedInstance.consentStatus == UMPConsentStatusRequired) {
-                                NSLog(@"GDPR: the consent form is held, shown when released");
-                                formKept = true;
+                            if (UMPConsentInformation.sharedInstance.consentStatus != UMPConsentStatusRequired) {
+                                presentFormIfRequired();
                                 return;
                             }
-                            presentFormIfRequired();
+                            loadForm();
                         });
                     }];
 
@@ -137,36 +142,114 @@ namespace GDPRConsentPolicy {
             }
         }
 
-        // Удержание формы (holdConsentForm): флаг - с любого потока, запомненный ответ - только на главной очереди
+        // Удержание формы (holdConsentForm): флаг - с любого потока. Позвали хоть раз (holdUsed) - форма грузится
+        // отдельно от показа; загруженная при удержании ждёт его снятия (formLoaded - только на главной очереди;
+        // держится keepForm/takeForm: файл собирают и без ARC - шаблон AkkordSDLApp, Pixel Tanks).
         std::atomic<bool> formHeld{false};
-        bool formKept = false;
+        std::atomic<bool> holdUsed{false};
+        UMPConsentForm *formLoaded = nil;
+
+        void keepForm(UMPConsentForm *form) {
+#if __has_feature(objc_arc)
+            formLoaded = form;
+#else
+            [formLoaded release];
+            formLoaded = [form retain];
+#endif
+        }
+
+        // Запомненная форма, отданная вызывающему (без ARC - autorelease: живёт до конца прохода главной очереди)
+        UMPConsentForm *takeForm() {
+            UMPConsentForm *form = formLoaded;
+            formLoaded = nil;
+#if __has_feature(objc_arc)
+            return form;
+#else
+            return [form autorelease];
+#endif
+        }
+
+        // Форма грузится, ждёт снятия удержания или на экране (путь holdUsed): requestConsentAgain не спрашивает
+        std::atomic<bool> formBusy{false};
+        // Форма согласия или настроек конфиденциальности на экране (consentFormOnScreen)
+        std::atomic<bool> formOnScreen{false};
+
+        virtual bool consentFormOnScreen() override { return formOnScreen.load(); }
 
         virtual void holdConsentForm(bool hold) override {
-            formHeld.store(hold);  // сразу: ответ, который уже в пути, его увидит (и проверит ещё раз на главной очереди)
+            holdUsed.store(true);
+            formHeld.store(hold);  // сразу: ответ или загрузка, что уже в пути, его увидят (и проверят на главной очереди)
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (formHeld.load() || !formKept) {
+                if (formHeld.load() || formLoaded == nil) {
                     return;
                 }
-                formKept = false;
+                UMPConsentForm *form = takeForm();
                 NSLog(@"GDPR: the held consent form is shown");
-                presentFormIfRequired();
+                presentForm(form);
             });
+        }
+
+        // Путь holdUsed (главная очередь): загрузить форму; удержана к концу загрузки - запомнить до снятия удержания,
+        // иначе показать сразу. Ошибка загрузки - как ошибка loadAndPresentIfRequired: в журнал, колбэков нет.
+        void loadForm() {
+            if (formBusy.exchange(true)) {
+                NSLog(@"GDPR: a consent form is on its way or on screen already");
+                return;
+            }
+            [UMPConsentForm loadWithCompletionHandler:^(UMPConsentForm *_Nullable form, NSError *_Nullable loadError) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (loadError || !form) {
+                        formBusy.store(false);
+                        NSLog(@"Error: %@", loadError.localizedDescription);
+                        return;
+                    }
+                    if (formHeld.load()) {
+                        NSLog(@"GDPR: the consent form is held, shown when released");
+                        keepForm(form);
+                        return;
+                    }
+                    presentForm(form);
+                });
+            }];
+        }
+
+        // Загруженная форма - на экран (главная очередь); после неё - то же, что после loadAndPresentIfRequired
+        void presentForm(UMPConsentForm *form) {
+            UIViewController *rootController = akkordRootViewController();
+            if (!rootController) {
+                formBusy.store(false);
+                afterFormHandling();
+                return;
+            }
+            formOnScreen.store(true);
+            [form presentFromViewController:rootController
+                completionHandler:^(NSError *_Nullable dismissError) {
+                    (void)form;  // блок держит форму, пока она на экране (с ARC и без)
+                    formOnScreen.store(false);
+                    formBusy.store(false);
+                    if (dismissError) {
+                        NSLog(@"Error: %@", dismissError.localizedDescription);
+                        return;
+                    }
+                    afterFormHandling();
+                }];
+        }
+
+        // После формы (или без неё): ATT и колбэк согласия, если рекламу уже можно; кнопка настроек, если нужна
+        void afterFormHandling() {
+            if (UMPConsentInformation.sharedInstance.canRequestAds) {
+                requestTrackingAuthorizationIfNeeded(^{
+                    sendCallback();
+                });
+            }
+
+            if(isPrivacyOptionsRequired()) {
+                setPrivacyOptionsRequired();
+            }
         }
 
         // Форма, где ответ её требует, затем колбэки (формы не нужно - сразу)
         void presentFormIfRequired() {
-            void (^afterFormHandling)(void) = ^{
-                if (UMPConsentInformation.sharedInstance.canRequestAds) {
-                    requestTrackingAuthorizationIfNeeded(^{
-                        sendCallback();
-                    });
-                }
-
-                if(isPrivacyOptionsRequired()) {
-                    setPrivacyOptionsRequired();
-                }
-            };
-
             // Looked up here (not captured when requestConsent() was called) because
             // this completion fires after a network round trip; on SwiftUI's
             // scene-based lifecycle, requestConsent() typically runs from
@@ -194,8 +277,10 @@ namespace GDPRConsentPolicy {
 
         virtual void showPrivacyOptionsForm() override {
             auto *rootController = akkordRootViewController();
+            formOnScreen.store(true);
             [UMPConsentForm presentPrivacyOptionsFormFromViewController:rootController
                 completionHandler:^(NSError *_Nullable formError) {
+                    formOnScreen.store(false);
                     if (formError) {
                         // Handle the error.
                         NSLog(@"Error: %@", formError.localizedDescription);
