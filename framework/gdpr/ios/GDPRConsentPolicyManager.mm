@@ -32,6 +32,14 @@ namespace GDPRConsentPolicy {
                         return;
                     }
 
+                    // Удержание формы держит и ATT (holdConsentForm звали - holdUsed): системное окно не встаёт посреди
+                    // боя; запрос ждёт снятия удержания (releaseHeldTracking)
+                    if (holdUsed.load() && formHeld.load()) {
+                        NSLog(@"GDPR: App Tracking Transparency is held with the consent form, asked when released");
+                        keepTracking(completion, attemptsLeft);
+                        return;
+                    }
+
                     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
                         __block id observer = [NSNotificationCenter.defaultCenter
                             addObserverForName:UIApplicationDidBecomeActiveNotification
@@ -44,7 +52,15 @@ namespace GDPRConsentPolicy {
                         return;
                     }
 
+                    // Окно ATT на экране - как форма (consentFormOnScreen): игре стоять и молчать под ним. Только у тех, кто
+                    // держит форму (holdUsed): у остальных флаг значит то же, что раньше
+                    if (holdUsed.load()) {
+                        formOnScreen.store(true);
+                    }
                     [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus status) {
+                        if (holdUsed.load()) {
+                            formOnScreen.store(false);
+                        }
                         if (status == ATTrackingManagerAuthorizationStatusNotDetermined) {
                             // окно не показалось — повторим чуть позже
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -180,13 +196,48 @@ namespace GDPRConsentPolicy {
             holdUsed.store(true);
             formHeld.store(hold);  // сразу: ответ или загрузка, что уже в пути, его увидят (и проверят на главной очереди)
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (formHeld.load() || formLoaded == nil) {
+                if (formHeld.load()) {
+                    return;
+                }
+                if (formLoaded == nil) {
+                    releaseHeldTracking();  // формы нет - отложенный запрос ATT, если он ждёт
                     return;
                 }
                 UMPConsentForm *form = takeForm();
                 NSLog(@"GDPR: the held consent form is shown");
-                presentForm(form);
+                presentForm(form);  // ATT, если нужен, - после неё (afterFormHandling)
             });
+        }
+
+        // Запрос ATT, отложенный удержанием (только главная очередь): блок завершения и оставшиеся попытки. Без ARC блок
+        // копируется и отпускается руками (как форма в keepForm)
+        void (^trackingHeld)(void) = nil;
+        int trackingHeldAttempts = 0;
+
+        void keepTracking(void (^completion)(void), int attemptsLeft) {
+#if __has_feature(objc_arc)
+            trackingHeld = completion;
+#else
+            if (trackingHeld) {
+                Block_release(trackingHeld);
+            }
+            trackingHeld = Block_copy(completion);
+#endif
+            trackingHeldAttempts = attemptsLeft;
+        }
+
+        // Удержание снято: отложенный запрос ATT идёт теперь (главная очередь)
+        void releaseHeldTracking() {
+            if (!trackingHeld) {
+                return;
+            }
+            void (^completion)(void) = trackingHeld;
+            trackingHeld = nil;
+            NSLog(@"GDPR: the held App Tracking Transparency request is asked");
+            requestTrackingAuthorizationIfNeeded(completion, trackingHeldAttempts);
+#if !__has_feature(objc_arc)
+            Block_release(completion);  // requestTrackingAuthorizationIfNeeded скопировал его в свои блоки
+#endif
         }
 
         // Путь holdUsed (главная очередь): загрузить форму; удержана к концу загрузки - запомнить до снятия удержания,
