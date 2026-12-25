@@ -5,6 +5,7 @@ import re
 import base64
 import sys
 import getToken
+import profileChoice
 
 profile_save_path = os.environ['HOME'] + "/Library/Developer/Xcode/UserData/Provisioning Profiles"
 Path(profile_save_path).mkdir(parents=True, exist_ok=True)
@@ -62,9 +63,7 @@ def getProfile(app_bundle_name):
             profile = Profile(attrs['name'], attrs['expirationDate'], attrs.get('createdDate') or '', attrs['uuid'], attrs['profileContent'])
             profiles.append(profile)
 
-    # Профили с одним сертификатом истекают одновременно; при равном сроке берём самый новый —
-    # перевыпущенный, например, после добавления возможности App ID
-    sorted_profiles_desc = sorted(profiles, key=lambda x: (x.expirationDate, x.createdDate), reverse=True)
+    sorted_profiles_desc = profileChoice.sortProfiles(profiles)
 
     for p in sorted_profiles_desc:
         print("Choose profile for saving: ")
