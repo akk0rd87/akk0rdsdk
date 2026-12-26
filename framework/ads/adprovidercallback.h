@@ -12,7 +12,7 @@ namespace ads {
         virtual void eventCallback(ads::Event Event) const = 0;
         virtual ~ProviderCallback() = default;
     protected:
-        timeMS GetSeconds() const {
+        virtual timeMS GetSeconds() const {
             return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         };
     };

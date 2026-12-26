@@ -10,7 +10,7 @@ namespace ads {
     class Manager : public ProviderCallback {
     public:
         Manager(EventListener* EventListener = nullptr) :
-            lastShowed(GetSeconds()),
+            lastShowed(ProviderCallback::GetSeconds()), // явно: из конструктора переопределение наследника не вызывается
             showDelay(3 * 60),// 3 минуты в секундах
             eventListener(EventListener)
         { }
