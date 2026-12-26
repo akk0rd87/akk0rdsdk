@@ -21,18 +21,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://nexus-external.rustore.ru/repository/maven-rustore-exposed") }
-        // Huawei HMS (huaweiStore: проверка обновления); только группы Huawei
-        maven {
-            url = uri("https://developer.huawei.com/repo/")
-            content { includeGroupByRegex("com\\.huawei.*") }
-        }
-        // Mintegral SDK (медиация Yandex: mobileads-mintegral); в Maven Central его нет
-        maven {
-            url = uri("https://dl-maven-android.mintegral.com/repository/mbridge_android_sdk_oversea/")
-            content { includeGroupByRegex("com\\.mbridge.*") }
-        }
     }
+    apply from: "${System.getenv('AKKORD_SDK_HOME')}/tools/android/gradleTools/repositories.gradle"
 }
 
 apply from: "${System.getenv('AKKORD_SDK_HOME')}/tools/android/gradleTools/common.gradle"

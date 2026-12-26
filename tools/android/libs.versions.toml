@@ -33,7 +33,7 @@ yandexadssdk                       = "com.yandex.android:mobileads:8.6.0"
 # billing 9.2.0 needed core library desugaring: there is no 9.2.0, and billing 9.1.0 builds without desugaring -
 # checked 2026-11-27.)
 yandex-mediation-vungle            = "com.yandex.ads.mediation:mobileads-vungle:7.7.8.1"
-# Mintegral SDK (com.mbridge.msdk.oversea) тянется транзитивно из репозитория Mintegral, см. ci/proj.android/build.gradle
+# Mintegral SDK (com.mbridge.msdk.oversea) тянется транзитивно из репозитория Mintegral, см. gradleTools/repositories.gradle
 yandex-mediation-mintegral         = "com.yandex.ads.mediation:mobileads-mintegral:17.1.81.1"
 
 rustore-appreview                  = { module = "ru.rustore.sdk:review" }
@@ -41,7 +41,7 @@ rustore-appupdate                  = { module = "ru.rustore.sdk:appupdate" }
 rustore-billing                    = { module = "ru.rustore.sdk:billingclient" }
 rustore-pay                        = { module = "ru.rustore.sdk:pay" }
 
-# Huawei AppGallery: проверка обновления (HMS JOS AppUpdateClient); репозиторий https://developer.huawei.com/repo/
+# Huawei AppGallery: проверка обновления (HMS JOS AppUpdateClient); репозиторий - gradleTools/repositories.gradle
 huawei-appservice                  = "com.huawei.hms:appservice:6.16.2.300"
 # Покупки в AppGallery: HMS IAP Kit (framework/billing/huawei)
 huawei-iap                         = "com.huawei.hms:iap:6.16.6.305"

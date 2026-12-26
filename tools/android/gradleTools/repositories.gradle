@@ -1,0 +1,21 @@
+// Репозитории библиотек SDK (tools/android/libs.versions.toml), которых нет в google() и mavenCentral(): адрес меняется
+// здесь, а не в каждой игре. Игра подключает файл в корневом build.gradle внутри allprojects { }, рядом со своими
+// google() и mavenCentral() (пример - ci/proj.android/build.gradle).
+// Каждый репозиторий отвечает только за свои группы: остальное в нём не ищется.
+repositories {
+    // Mintegral SDK (медиация Yandex: mobileads-mintegral)
+    maven {
+        url = uri("https://dl-maven-android.mintegral.com/repository/mbridge_android_sdk_oversea/")
+        content { includeGroupAndSubgroups("com.mbridge") }
+    }
+    // RuStore SDK
+    maven {
+        url = uri("https://nexus-external.rustore.ru/repository/maven-rustore-exposed")
+        content { includeGroupAndSubgroups("ru.rustore") }
+    }
+    // Huawei HMS (проверка обновления, покупки)
+    maven {
+        url = uri("https://developer.huawei.com/repo/")
+        content { includeGroupAndSubgroups("com.huawei") }
+    }
+}
