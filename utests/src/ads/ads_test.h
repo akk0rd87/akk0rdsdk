@@ -32,21 +32,39 @@ namespace ads_test {
 
         using ads::Provider::setRewardedVideoUnit; // иначе вариант со std::string скрыт переопределением
         void setRewardedVideoUnit(const char* Unit) override { rewUnits.emplace_back(Unit); }
-        void preCheckInterstitialLoadStatus(ads::timeMS) override { ++intPreChecks; }
-        void preCheckRewardedVideoLoadStatus(ads::timeMS) override { ++rewPreChecks; }
+        void preCheckInterstitialLoadStatus(ads::timeMS CurrentTime) override { ++intPreChecks; intPreCheckTime = CurrentTime; }
+        void preCheckRewardedVideoLoadStatus(ads::timeMS CurrentTime) override { ++rewPreChecks; rewPreCheckTime = CurrentTime; }
 
         bool inited = true;
         int intLoads = 0, rewLoads = 0, intShows = 0, rewShows = 0, intPreChecks = 0, rewPreChecks = 0;
+        ads::timeMS intPreCheckTime = 0, rewPreCheckTime = 0;
+        std::vector<std::string> loadedUnits; // какой блок был задан в момент каждой загрузки Interstitial
         std::vector<std::string> unitIds; // все вызовы InterstitialSetUnitId по порядку
         std::vector<std::string> rewUnits; // все вызовы setRewardedVideoUnit по порядку
 
     protected:
         bool isInited() const override { return inited; }
-        void v_tryLoadInterstitial() override { ++intLoads; }
+        void v_tryLoadInterstitial() override { ++intLoads; loadedUnits.push_back(unitIds.empty() ? "" : unitIds.back()); }
         void v_tryLoadRewardedVideo() override { ++rewLoads; }
         void v_showInterstitial() override { ++intShows; }
         void v_showRewardedVideo() override { ++rewShows; }
         void InterstitialSetUnitId(const std::string& UnitId) override { unitIds.push_back(UnitId); }
+    };
+
+    // интервалы загрузки — по умолчанию из самого ads::Provider
+    class DefaultDelayProvider : public ads::Provider {
+    public:
+        DefaultDelayProvider() : ads::Provider({}) {
+            interstitialStatus = ads::InterstitialStatus::ReadyToLoad;
+            rewardedVideoStatus = ads::RewardedVideoStatus::ReadyToLoad;
+        }
+        void Send(ads::Event Event) { eventCallback(Event); }
+        int intLoads = 0, rewLoads = 0;
+
+    protected:
+        bool isInited() const override { return true; }
+        void v_tryLoadInterstitial() override { ++intLoads; }
+        void v_tryLoadRewardedVideo() override { ++rewLoads; }
     };
 
     class FakeListener : public ads::EventListener {
@@ -200,6 +218,21 @@ TEST(TestSDK, AdsProvider_LoadDelay) {
     EXPECT_EQ(provider.rewLoads, 2);
 }
 
+// интервал по умолчанию — 1 секунда: через секунду ещё рано, через две можно
+TEST(TestSDK, AdsProvider_DefaultLoadDelay) {
+    ads_test::DefaultDelayProvider provider;
+    provider.addInterstitialUnit("unit", 0);
+    const struct { ads::timeMS now; int totalLoads; } cases[] = { { 1000, 1 }, { 1001, 1 }, { 1002, 2 } };
+    for (const auto& c : cases) {
+        provider.tryLoadInterstitial(c.now, c.now);
+        provider.tryLoadRewardedVideo(c.now);
+        provider.Send(ads::Event::InterstitialFailedToLoad);
+        provider.Send(ads::Event::RewardedVideoFailedToLoad);
+        EXPECT_EQ(provider.intLoads, c.totalLoads) << "now = " << c.now;
+        EXPECT_EQ(provider.rewLoads, c.totalLoads) << "now = " << c.now;
+    }
+}
+
 // у Interstitial и видео за награду интервалы свои
 TEST(TestSDK, AdsProvider_LoadDelayPerFormat) {
     ads_test::FakeProvider provider({}, 10, 20);
@@ -260,6 +293,8 @@ TEST(TestSDK, AdsProvider_UnitIdOnlyOnChange) {
     }
     EXPECT_EQ(provider.intLoads, 4);
     EXPECT_EQ(provider.unitIds, (std::vector<std::string>{ "high", "mid", "low" }));
+    // id задан до загрузки, а не после неё
+    EXPECT_EQ(provider.loadedUnits, (std::vector<std::string>{ "high", "high", "mid", "low" }));
 }
 
 TEST(TestSDK, AdsProvider_InterstitialEventStatus) {
@@ -480,6 +515,156 @@ TEST(TestSDK, AdsManager_ShowAndRewardRestartDelay) {
     provider->Send(ads::Event::InterstitialClosed);
     EXPECT_EQ(manager->GetInterstitialNextShowTime(), secondShow);
     provider->Send(ads::Event::RewardedVideoRewarded);
+    EXPECT_EQ(manager->GetInterstitialNextShowTime(), manager->now + 100);
+}
+
+// провайдеру уходит время самого менеджера: и в проверку статусов, и в загрузку (от него считается интервал)
+TEST(TestSDK, AdsManager_PassesItsTime) {
+    auto manager = std::make_shared<ads_test::ClockManager>();
+    auto provider = ads_test::AddProvider(manager);
+    manager->tryLoadInterstitial();
+    manager->tryLoadRewardedVideo();
+    EXPECT_EQ(provider->intPreCheckTime, manager->now);
+    EXPECT_EQ(provider->rewPreCheckTime, manager->now);
+
+    provider->Send(ads::Event::InterstitialFailedToLoad);
+    provider->Send(ads::Event::RewardedVideoFailedToLoad);
+    provider->tryLoadInterstitial(manager->now + 1, manager->now); // интервал ещё не прошёл
+    provider->tryLoadRewardedVideo(manager->now + 1);
+    EXPECT_EQ(provider->intLoads, 1);
+    EXPECT_EQ(provider->rewLoads, 1);
+    provider->tryLoadInterstitial(manager->now + 2, manager->now);
+    provider->tryLoadRewardedVideo(manager->now + 2);
+    EXPECT_EQ(provider->intLoads, 2);
+    EXPECT_EQ(provider->rewLoads, 2);
+}
+
+// «загружена» — если загружена хотя бы у одного, на любом месте в списке; форматы независимы
+TEST(TestSDK, AdsManager_LoadedAtAnyProvider) {
+    for (std::size_t loaded = 0; loaded < 3; ++loaded) {
+        auto manager = std::make_shared<ads::Manager>();
+        manager->SetIntersitialShowDelay(0);
+        std::vector<std::shared_ptr<ads_test::FakeProvider>> providers;
+        for (int i = 0; i < 3; ++i) providers.push_back(ads_test::AddProvider(manager));
+        EXPECT_FALSE(manager->isInterstitialLoaded());
+        EXPECT_FALSE(manager->isRewardedVideoLoaded());
+
+        providers[loaded]->Send(ads::Event::RewardedVideoLoaded);
+        EXPECT_TRUE(manager->isRewardedVideoLoaded()) << "loaded = " << loaded;
+        EXPECT_FALSE(manager->isInterstitialLoaded());
+        EXPECT_FALSE(manager->isReadyShowInterstitial());
+
+        providers[loaded]->Send(ads::Event::InterstitialLoaded);
+        EXPECT_TRUE(manager->isInterstitialLoaded()) << "loaded = " << loaded;
+        EXPECT_TRUE(manager->isReadyShowInterstitial());
+
+        EXPECT_TRUE(manager->showRewardedVideoIfAvailable()); // видео на экране — уже не «загружена»
+        EXPECT_FALSE(manager->isRewardedVideoLoaded());
+        EXPECT_TRUE(manager->isInterstitialLoaded());
+    }
+}
+
+// показы подряд: первый провайдер, потом второй, а когда первый загрузит снова — опять первый
+TEST(TestSDK, AdsManager_ShowsInTurn) {
+    auto manager = std::make_shared<ads_test::ClockManager>();
+    manager->SetIntersitialShowDelay(100);
+    auto first = ads_test::AddProvider(manager);
+    auto second = ads_test::AddProvider(manager);
+    const auto shows = [&] { return std::vector<int>{ first->intShows, second->intShows, first->rewShows, second->rewShows }; };
+    const auto show = [&] {
+        manager->now = manager->GetInterstitialNextShowTime();
+        const bool interstitial = manager->showInterstitialIfAvailable();
+        return manager->showRewardedVideoIfAvailable() && interstitial;
+    };
+    for (const auto& provider : { first, second }) {
+        provider->Send(ads::Event::InterstitialLoaded);
+        provider->Send(ads::Event::RewardedVideoLoaded);
+    }
+
+    EXPECT_TRUE(show());
+    EXPECT_EQ(shows(), (std::vector<int>{ 1, 0, 1, 0 }));
+    first->Send(ads::Event::InterstitialClosed);
+    first->Send(ads::Event::RewardedVideoClosed);
+    EXPECT_TRUE(show());
+    EXPECT_EQ(shows(), (std::vector<int>{ 1, 1, 1, 1 }));
+    EXPECT_FALSE(show()); // загруженных не осталось
+    EXPECT_EQ(shows(), (std::vector<int>{ 1, 1, 1, 1 }));
+
+    first->Send(ads::Event::InterstitialLoaded);
+    first->Send(ads::Event::RewardedVideoLoaded);
+    EXPECT_TRUE(show());
+    EXPECT_EQ(shows(), (std::vector<int>{ 2, 1, 2, 1 }));
+}
+
+// Interstitial загружена у одной сети, видео — у другой: каждый формат показывает и догружает своя
+TEST(TestSDK, AdsManager_FormatsAtDifferentProviders) {
+    auto manager = std::make_shared<ads::Manager>();
+    manager->SetIntersitialShowDelay(0);
+    auto first = ads_test::AddProvider(manager);
+    auto second = ads_test::AddProvider(manager);
+    first->Send(ads::Event::RewardedVideoLoaded);
+    second->Send(ads::Event::InterstitialLoaded);
+
+    manager->tryLoadInterstitial();
+    manager->tryLoadRewardedVideo();
+    EXPECT_EQ(first->intLoads, 1);
+    EXPECT_EQ(first->rewLoads, 0);
+    EXPECT_EQ(second->intLoads, 0);
+    EXPECT_EQ(second->rewLoads, 0);
+
+    EXPECT_TRUE(manager->showInterstitialIfAvailable());
+    EXPECT_TRUE(manager->showRewardedVideoIfAvailable());
+    EXPECT_EQ(first->intShows, 0);
+    EXPECT_EQ(first->rewShows, 1);
+    EXPECT_EQ(second->intShows, 1);
+    EXPECT_EQ(second->rewShows, 0);
+}
+
+// одна сеть не инициализировалась, другая никогда не загружает — третья грузит и показывает
+TEST(TestSDK, AdsManager_BrokenProvidersDoNotStopTheNext) {
+    auto manager = std::make_shared<ads_test::ClockManager>();
+    manager->SetIntersitialShowDelay(0);
+    auto notInited = ads_test::AddProvider(manager);
+    auto failing = ads_test::AddProvider(manager);
+    auto working = ads_test::AddProvider(manager);
+    notInited->inited = false;
+
+    for (int round = 1; round <= 3; ++round) {
+        manager->now += 10;
+        manager->tryLoadInterstitial();
+        manager->tryLoadRewardedVideo();
+        failing->Send(ads::Event::InterstitialFailedToLoad);
+        failing->Send(ads::Event::RewardedVideoFailedToLoad);
+        working->Send(ads::Event::InterstitialLoaded);
+        working->Send(ads::Event::RewardedVideoLoaded);
+        EXPECT_TRUE(manager->showInterstitialIfAvailable());
+        EXPECT_TRUE(manager->showRewardedVideoIfAvailable());
+        working->Send(ads::Event::InterstitialClosed);
+        working->Send(ads::Event::RewardedVideoClosed);
+        EXPECT_EQ(working->intShows, round);
+        EXPECT_EQ(working->rewShows, round);
+        EXPECT_EQ(failing->intLoads, round); // неудача не мешает пробовать снова
+        EXPECT_EQ(failing->rewLoads, round);
+    }
+    EXPECT_EQ(notInited->intLoads + notInited->rewLoads + notInited->intShows + notInited->rewShows, 0);
+    EXPECT_EQ(failing->intShows + failing->rewShows, 0);
+}
+
+// награда от любого провайдера, не только первого; слушатель не обязателен. Остальные события видео отсчёт не трогают
+TEST(TestSDK, AdsManager_RewardOfAnyProviderRestartsDelay) {
+    auto manager = std::make_shared<ads_test::ClockManager>();
+    manager->SetIntersitialShowDelay(100);
+    ads_test::AddProvider(manager);
+    auto second = ads_test::AddProvider(manager);
+    const auto nextShow = manager->GetInterstitialNextShowTime();
+    manager->now = nextShow + 5;
+    for (const auto event : { ads::Event::RewardedVideoLoaded, ads::Event::RewardedVideoOpened, ads::Event::RewardedVideoStarted,
+        ads::Event::RewardedVideoCompleted, ads::Event::RewardedVideoClosed, ads::Event::RewardedVideoFailedToLoad,
+        ads::Event::RewardedVideoFailedToShow, ads::Event::RewardedVideoLeftApplication }) {
+        second->Send(event);
+        EXPECT_EQ(manager->GetInterstitialNextShowTime(), nextShow) << "event = " << static_cast<int>(event);
+    }
+    second->Send(ads::Event::RewardedVideoRewarded);
     EXPECT_EQ(manager->GetInterstitialNextShowTime(), manager->now + 100);
 }
 
