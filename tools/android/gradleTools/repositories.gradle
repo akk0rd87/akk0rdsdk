@@ -3,6 +3,14 @@
 // google() и mavenCentral() (пример - ci/proj.android/build.gradle).
 // Каждый репозиторий отвечает только за свои группы: остальное в нём не ищется.
 repositories {
+    // Yandex Ads и адаптеры его медиации; в Maven Central новых версий больше нет (mobileads - после 8.6.0)
+    maven {
+        url = uri("https://ads.maven.yandex.net/")
+        content {
+            includeGroup("com.yandex.android")
+            includeGroupAndSubgroups("com.yandex.ads")
+        }
+    }
     // Mintegral SDK (медиация Yandex: mobileads-mintegral)
     maven {
         url = uri("https://dl-maven-android.mintegral.com/repository/mbridge_android_sdk_oversea/")
