@@ -1,7 +1,7 @@
 import org.apache.tools.ant.taskdefs.condition.Os
 
 ext.getMinSdkVersion = {
-    def minSdkVersion = 23
+    def minSdkVersion = 24  // GMA Next-Gen SDK (AdMob) требует 24
     println("minSdkVersion: $minSdkVersion")
     return minSdkVersion
 }

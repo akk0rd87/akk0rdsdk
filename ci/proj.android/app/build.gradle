@@ -187,10 +187,14 @@ android {
         // ради мёртвого кода библиотеки не нужно. Если появятся свои уведомления — убрать и добавить разрешение.
         disable 'NotificationPermission'
     }
+}
 
-    configurations { // https://stackoverflow.com/a/59138342/11195868
-        all*.exclude group: 'com.google.guava', module: 'listenablefuture'
-    }
+// AdMob (GMA Next-Gen SDK) несёт классы прежнего play-services-ads в себе, а адаптеры медиации тянут и его - классы двоятся.
+// Прежний блок android { configurations { all*.exclude ... } } ничего не исключал (all там - пустая конфигурация с таким именем),
+// а рядом с configureEach роняет сборку.
+configurations.configureEach {
+    exclude group: 'com.google.android.gms', module: 'play-services-ads'
+    exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
 }
 
 androidComponents {

@@ -1,21 +1,25 @@
 package org.akkord.lib
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import com.google.android.gms.ads.AdError
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.FullScreenContentCallback
-import com.google.android.gms.ads.LoadAdError
-import com.google.android.gms.ads.MobileAds
-import com.google.android.gms.ads.OnUserEarnedRewardListener
-import com.google.android.gms.ads.initialization.AdapterStatus
-import com.google.android.gms.ads.initialization.InitializationStatus
-import com.google.android.gms.ads.initialization.OnInitializationCompleteListener
-import com.google.android.gms.ads.interstitial.InterstitialAd
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
-import com.google.android.gms.ads.rewarded.RewardItem
-import com.google.android.gms.ads.rewarded.RewardedAd
-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.google.android.libraries.ads.mobile.sdk.MobileAds
+import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
+import com.google.android.libraries.ads.mobile.sdk.common.AdRequest
+import com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError
+import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
+import com.google.android.libraries.ads.mobile.sdk.common.RequestConfiguration
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus
+import com.google.android.libraries.ads.mobile.sdk.initialization.OnAdapterInitializationCompleteListener
+import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAd
+import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAdEventCallback
+import com.google.android.libraries.ads.mobile.sdk.rewarded.OnUserEarnedRewardListener
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardItem
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAd
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAdEventCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,144 +27,103 @@ import kotlinx.coroutines.launch
 private external fun adCallback(eventType: Int)
 private external fun initCallback(code: Int)
 
+// AdMob на GMA Next-Gen SDK (ads-mobile-sdk). Его колбэки приходят с фоновых потоков, поэтому каждый переносится на UI-поток
+// (onUiThread): и состояние адаптера, и события игре живут только там, по порядку.
 class AdMobAdapter {
-    private class MyInterstitialCallback : InterstitialAdLoadCallback() {
-        override fun onAdLoaded(interstitialAd: InterstitialAd) {
-            try {
-                mInterstitialAd = interstitialAd
-                Log.d(getTag(), "AdMob: onAdLoaded")
-                interstitialCallbackLocal(EVENT_INTERSTITIAL_LOADED)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyInterstitialCallback.onAdLoaded")
-            }
+    private class MyInterstitialCallback : AdLoadCallback<InterstitialAd> {
+        override fun onAdLoaded(ad: InterstitialAd) = onUiThread("MyInterstitialCallback.onAdLoaded") {
+            mInterstitialAd = ad
+            Log.d(getTag(), "AdMob: onAdLoaded")
+            interstitialCallbackLocal(EVENT_INTERSTITIAL_LOADED)
         }
 
-        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-            try {
-                // Handle the error
-                mInterstitialAd = null
-                Log.d(getTag(), "AdMob: onAdFailedToLoad")
-                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyInterstitialCallback.onAdFailedToLoad")
-            }
+        override fun onAdFailedToLoad(adError: LoadAdError) = onUiThread("MyInterstitialCallback.onAdFailedToLoad") {
+            // Handle the error
+            mInterstitialAd = null
+            Log.d(getTag(), "AdMob: onAdFailedToLoad")
+            interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
         }
     }
 
-    private class MyInterstitialContentCallback : FullScreenContentCallback() {
-        override fun onAdDismissedFullScreenContent() {
-            try {
-                // Called when fullscreen content is dismissed.
-                mInterstitialAd = null
-                Log.d(getTag(), "AdMob: onAdDismissedFullScreenContent")
-                interstitialCallbackLocal(EVENT_INTERSTITIAL_CLOSED)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyInterstitialContentCallback.onAdDismissedFullScreenContent")
-            }
+    private class MyInterstitialContentCallback : InterstitialAdEventCallback {
+        override fun onAdDismissedFullScreenContent() = onUiThread("MyInterstitialContentCallback.onAdDismissedFullScreenContent") {
+            // Called when fullscreen content is dismissed.
+            mInterstitialAd = null
+            Log.d(getTag(), "AdMob: onAdDismissedFullScreenContent")
+            interstitialCallbackLocal(EVENT_INTERSTITIAL_CLOSED)
         }
 
-        override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-            try {
-                // Called when fullscreen content failed to show.
-                mInterstitialAd = null
-                Log.d(getTag(), "AdMob: onAdFailedToShowFullScreenContent")
-                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyInterstitialContentCallback.onAdFailedToShowFullScreenContent")
-            }
+        override fun onAdFailedToShowFullScreenContent(fullScreenContentError: FullScreenContentError) = onUiThread("MyInterstitialContentCallback.onAdFailedToShowFullScreenContent") {
+            // Called when fullscreen content failed to show.
+            mInterstitialAd = null
+            Log.d(getTag(), "AdMob: onAdFailedToShowFullScreenContent")
+            interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
         }
 
-        override fun onAdShowedFullScreenContent() {
-            try {
-                // Called when fullscreen content is shown.
-                // Make sure to set your reference to null so you don't
-                // show it a second time.
-                mInterstitialAd = null
-                // Opened, не Closed: реклама на экране, игра должна знать, что её не видно (пауза, звук).
-                // Следующая грузится после onAdDismissedFullScreenContent (Closed).
-                interstitialCallbackLocal(EVENT_INTERSTITIAL_OPENED)
-                Log.d(getTag(), "AdMob: onAdShowedFullScreenContent")
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyInterstitialContentCallback.onAdShowedFullScreenContent")
-            }
+        override fun onAdShowedFullScreenContent() = onUiThread("MyInterstitialContentCallback.onAdShowedFullScreenContent") {
+            // Called when fullscreen content is shown.
+            // Make sure to set your reference to null so you don't
+            // show it a second time.
+            mInterstitialAd = null
+            // Opened, не Closed: реклама на экране, игра должна знать, что её не видно (пауза, звук).
+            // Следующая грузится после onAdDismissedFullScreenContent (Closed).
+            interstitialCallbackLocal(EVENT_INTERSTITIAL_OPENED)
+            Log.d(getTag(), "AdMob: onAdShowedFullScreenContent")
         }
     }
 
-    private class MyRewardedCallback : RewardedAdLoadCallback(), OnUserEarnedRewardListener {
-        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-            try {
-                // Handle the error.
-                Log.d(getTag(), "AdMob: onAdFailedToLoad: ${loadAdError.message}")
-                mRewardedAd = null
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedCallback.onAdFailedToLoad")
-            }
+    private class MyRewardedCallback : AdLoadCallback<RewardedAd>, OnUserEarnedRewardListener {
+        override fun onAdFailedToLoad(adError: LoadAdError) = onUiThread("MyRewardedCallback.onAdFailedToLoad") {
+            // Handle the error.
+            Log.d(getTag(), "AdMob: onAdFailedToLoad: ${adError.message}")
+            mRewardedAd = null
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
         }
 
-        override fun onAdLoaded(rewardedAd: RewardedAd) {
-            try {
-                mRewardedAd = rewardedAd
-                Log.d(getTag(), "AdMob: onAdLoaded")
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_LOADED)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedCallback.onAdLoaded")
-            }
+        override fun onAdLoaded(ad: RewardedAd) = onUiThread("MyRewardedCallback.onAdLoaded") {
+            mRewardedAd = ad
+            Log.d(getTag(), "AdMob: onAdLoaded")
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_LOADED)
         }
 
         //
         // OnUserEarnedRewardListener Callback
         //
-        override fun onUserEarnedReward(rewardItem: RewardItem) {
-            try {
-                Log.d(getTag(), "AdMob: onUserEarnedReward")
-                Utils.logFirebaseRewardedVideoRewarded(ADS_SOURCE, RewardedVideoUnitID)
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_REWARDED)
-                mRewardedAd = null
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedCallback.onUserEarnedReward")
-            }
+        override fun onUserEarnedReward(reward: RewardItem) = onUiThread("MyRewardedCallback.onUserEarnedReward") {
+            Log.d(getTag(), "AdMob: onUserEarnedReward")
+            Utils.logFirebaseRewardedVideoRewarded(ADS_SOURCE, RewardedVideoUnitID)
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_REWARDED)
+            mRewardedAd = null
         }
     }
 
-    private class MyRewardedContentCallback : FullScreenContentCallback() {
-        override fun onAdShowedFullScreenContent() {
-            try {
-                Log.d(getTag(), "AdMob: onAdShowedFullScreenContent")
-                mRewardedAd = null
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_STARTED)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedContentCallback.onAdShowedFullScreenContent")
-            }
+    private class MyRewardedContentCallback : RewardedAdEventCallback {
+        override fun onAdShowedFullScreenContent() = onUiThread("MyRewardedContentCallback.onAdShowedFullScreenContent") {
+            Log.d(getTag(), "AdMob: onAdShowedFullScreenContent")
+            mRewardedAd = null
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_STARTED)
         }
 
-        override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-            try {
-                // Called when ad fails to show.
-                Log.d(getTag(), "AdMob: onAdFailedToShowFullScreenContent")
-                mRewardedAd = null
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedContentCallback.onAdFailedToShowFullScreenContent")
-            }
+        override fun onAdFailedToShowFullScreenContent(fullScreenContentError: FullScreenContentError) = onUiThread("MyRewardedContentCallback.onAdFailedToShowFullScreenContent") {
+            // Called when ad fails to show.
+            Log.d(getTag(), "AdMob: onAdFailedToShowFullScreenContent")
+            mRewardedAd = null
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
         }
 
-        override fun onAdDismissedFullScreenContent() {
-            try {
-                // Called when ad is dismissed.
-                // Don't forget to set the ad reference to null so you
-                // don't show the ad a second time.
-                mRewardedAd = null
-                Log.d(getTag(), "AdMob: onAdDismissedFullScreenContent")
-                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_CLOSED)
-            } catch (e: Exception) {
-                Utils.handleException(e, "MyRewardedContentCallback.onAdDismissedFullScreenContent")
-            }
+        override fun onAdDismissedFullScreenContent() = onUiThread("MyRewardedContentCallback.onAdDismissedFullScreenContent") {
+            // Called when ad is dismissed.
+            // Don't forget to set the ad reference to null so you
+            // don't show the ad a second time.
+            mRewardedAd = null
+            Log.d(getTag(), "AdMob: onAdDismissedFullScreenContent")
+            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_CLOSED)
         }
     }
 
-    companion object : OnInitializationCompleteListener {
+    companion object : OnAdapterInitializationCompleteListener {
         private const val ADS_SOURCE = "ads_admob"
+        private const val APPLICATION_ID_META = "com.google.android.gms.ads.APPLICATION_ID"
 
         private val mInterstitialCallbackListener: MyInterstitialCallback by lazy { MyInterstitialCallback() }
         private val mInterstitialContentCallback: MyInterstitialContentCallback by lazy { MyInterstitialContentCallback() }
@@ -176,27 +139,39 @@ class AdMobAdapter {
         private var InterstitialUnitID: String? = null
         private var RewardedVideoUnitID: String? = null
 
+        // пишет фоновый поток инициализации, читает поток игры
+        @Volatile
         private var mAdMobInitializationCompleted = false
 
-        // CALLBACK FOR OnInitializationCompleteListener
-        override fun onInitializationComplete(initializationStatus: InitializationStatus) {
-            try {
-                val mp = initializationStatus.adapterStatusMap
-                for ((_, value) in mp) {
-                    if (AdapterStatus.State.READY == value.initializationState) {
-                        Log.d(getTag(), "AdMob: onInitializationComplete: Success")
-                        mAdMobInitializationCompleted = true
-                        initCallbackLocal(INIT_SUCCESS)
-                        return
-                    }
+        // Настройки запросов (возрастной рейтинг и т.п.): задать до создания ads::AdMob, они уходят в SDK вместе с
+        // инициализацией. MobileAds.setRequestConfiguration до неё звать нельзя - бросит исключение.
+        @JvmStatic
+        @Volatile
+        var requestConfiguration: RequestConfiguration? = null
+
+        private val uiHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+        private fun onUiThread(where: String, block: () -> Unit) {
+            uiHandler.post {
+                try {
+                    block()
+                } catch (e: Exception) {
+                    Utils.handleException(e, where)
                 }
-                initCallbackLocal(INIT_ERROR)
-                Log.d(getTag(), "AdMob: onInitializationComplete: Error")
-            } catch (e: Exception) {
-                Utils.handleException(e, "onInitializationComplete")
-                initCallbackLocal(INIT_ERROR)
             }
         }
+
+        // Инициализация закончена, адаптеры медиации отчитались. Готовность не выводится из adapterStatusMap: сам SDK к
+        // этому моменту уже работает, а карта говорит об адаптерах - без медиации она может быть и пустой.
+        override fun onAdapterInitializationComplete(status: InitializationStatus) =
+            onUiThread("onAdapterInitializationComplete") {
+                for ((name, adapter) in status.adapterStatusMap) {
+                    Log.d(getTag(), "AdMob: adapter $name: ${adapter.initializationState} ${adapter.description}")
+                }
+                Log.d(getTag(), "AdMob: onAdapterInitializationComplete")
+                mAdMobInitializationCompleted = true
+                initCallbackLocal(INIT_SUCCESS)
+            }
 
         private fun adCallbackLocal(eventType: Int, format: AdFormat) {
             try {
@@ -232,11 +207,17 @@ class AdMobAdapter {
         fun initialize() {
             try {
                 Log.d(getTag(), "AdMob: initialize")
-                val backgroundScope = CoroutineScope(Dispatchers.IO)
                 val initializationListener = this
-                backgroundScope.launch {
-                    mAdMobInitializationCompleted = false
-                    MobileAds.initialize(getContext(), initializationListener)
+                mAdMobInitializationCompleted = false
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val config = InitializationConfig.Builder(getApplicationId())
+                        requestConfiguration?.let { config.setRequestConfiguration(it) }
+                        MobileAds.initialize(getContext(), config.build(), initializationListener)
+                    } catch (e: Exception) {
+                        Utils.handleException(e, "initialize: background")
+                        initCallbackLocal(INIT_ERROR)
+                    }
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "initialize")
@@ -275,9 +256,7 @@ class AdMobAdapter {
                         try {
                             InterstitialUnitID?.let { unitId ->
                                 InterstitialAd.load(
-                                    getContext(),
-                                    unitId,
-                                    AdRequest.Builder().build(),
+                                    AdRequest.Builder(unitId).build(),
                                     mInterstitialCallbackListener
                                 )
                             }
@@ -307,9 +286,7 @@ class AdMobAdapter {
                         try {
                             RewardedVideoUnitID?.let { unitId ->
                                 RewardedAd.load(
-                                    getContext(),
-                                    unitId,
-                                    AdRequest.Builder().build(),
+                                    AdRequest.Builder(unitId).build(),
                                     mRewardedCallback
                                 )
                             }
@@ -337,7 +314,7 @@ class AdMobAdapter {
                 getContext().runOnUiThread(Runnable {
                     try {
                         val ad = checkNotNull(mInterstitialAd) { "no interstitial to show" }
-                        ad.fullScreenContentCallback = mInterstitialContentCallback
+                        ad.adEventCallback = mInterstitialContentCallback
                         ad.show(getContext())
                     } catch (e: Exception) {
                         Utils.handleException(e, "interstitialShow: runOnUiThread")
@@ -362,7 +339,7 @@ class AdMobAdapter {
                 getContext().runOnUiThread(Runnable {
                     try {
                         val ad = checkNotNull(mRewardedAd) { "no rewarded video to show" }
-                        ad.fullScreenContentCallback = mRewardedContentCallback
+                        ad.adEventCallback = mRewardedContentCallback
                         ad.show(getContext(), mRewardedCallback)
                     } catch (e: Exception) {
                         Utils.handleException(e, "rewardedVideoShow: runOnUiThread")
@@ -377,6 +354,13 @@ class AdMobAdapter {
                 rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                 return -1
             }
+        }
+
+        // Идентификатор приложения AdMob остаётся в манифесте игры: оттуда же его берёт UMP
+        private fun getApplicationId(): String {
+            val context = getContext()
+            val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+            return requireNotNull(info.metaData?.getString(APPLICATION_ID_META)) { "$APPLICATION_ID_META is not in the manifest" }
         }
 
         private fun getContext(): Activity = org.akkord.lib.Utils.GetContext()
