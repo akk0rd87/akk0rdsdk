@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Добавка к манифесту CI-приложения для сборки с -PadsShow (ci/ads_show) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application>
+    <activity android:name="org.popapp.citest.AdsShowActivity"
+              android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+              android:exported="true"
+              android:launchMode="singleTask" />
+    <!-- тестовый идентификатор Google: с выдуманным AdMob не запускается -->
+    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
+               android:value="ca-app-pub-3940256099942544~3347511713"
+               tools:replace="android:value" />
+  </application>
+</manifest>

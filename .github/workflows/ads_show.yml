@@ -1,0 +1,87 @@
+name: Ads show
+run-name: Ads show 📺
+# Показы рекламы AdMob и Yandex (их тестовые блоки) под ads::Manager на эмуляторе Android и симуляторе iOS: повторные
+# показы, вторая реклама поверх первой, сорвавшийся показ (ci/ads_show). Реклама грузится из интернета, поэтому
+# проверка может упасть и не из-за кода: в обязательные её не включать, причину пишет сама («nothing to check»).
+# Отдельно от Build и только на изменения, которые касаются рекламы
+on:
+  pull_request:
+    paths:
+      - 'framework/ads/**'
+      - 'ci/ads_show/**'
+      - 'ci/proj.android/**'
+      - 'ci/proj.ios/**'
+      - 'tools/android/libs.versions.toml'
+      - 'tools/android/gradleTools/**'
+      - 'tools/ios/**'
+      - '.github/workflows/ads_show.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ads-show-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+      - name: Allow KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Build
+        run: |
+          export AKKORD_SDK_HOME=${GITHUB_WORKSPACE}
+          chmod +x ci/proj.android/gradlew
+          ci/proj.android/gradlew --no-daemon -p ci/proj.android app:assembleGooglePlayDebug -PadsShow=x86_64
+      - name: Start emulator
+        run: bash ci/ads_show/android/emulator.sh "$RUNNER_TEMP/emulator.log"
+      - name: Show ads
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" ANDROID_SERIAL=emulator-5580
+          bash ci/ads_show/android/run.sh ci/proj.android/app/build/outputs/apk/googlePlay/debug/app-googlePlay-debug.apk ads-logs
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ads-show-android
+          path: ads-logs
+          if-no-files-found: ignore
+
+  ads-show-ios:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      # как в build-ios (actions.yml): пакетам нужен Xcode 26
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build
+        working-directory: ci/proj.ios
+        run: |
+          export AKKORD_SDK_HOME=${GITHUB_WORKSPACE}
+          ./generate.sh
+          xcodebuild build -project CiTest.xcodeproj -scheme CiAdsShow -configuration Release -derivedDataPath build/ads \
+            -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
+            || { grep -E 'error:|Undefined symbols|ld: ' -A 6 build.log | head -n 80; tail -n 20 build.log; exit 1; }
+      - name: Show ads
+        run: |
+          udid=$(python3 ci/proj.ios/pick_simulator.py)
+          bash ci/ads_show/ios/run.sh ci/proj.ios/build/ads/Build/Products/Release-iphonesimulator/CiAdsShow.app "$udid" ads-logs
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ads-show-ios
+          path: ads-logs
+          if-no-files-found: ignore

@@ -84,6 +84,42 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
 
+  # Показы рекламы на симуляторе (ci/ads_show, .github/workflows/ads_show.yml)
+  CiAdsShow:
+    type: application
+    platform: iOS
+    templates: [AkkordPackages]
+    sources:
+      - path: ../ads_show/ios/main.mm
+        buildPhase: sources
+      - path: src/SwiftRuntime.swift
+        buildPhase: sources
+      - path: ${AKKORD_SDK_HOME}/framework/firebase/analytics/ios/iosfirebaseanalytics.mm
+        buildPhase: sources
+      - path: ${AKKORD_SDK_HOME}/framework/ads/admob/ios/impladmobios.mm
+        buildPhase: sources
+      - path: ${AKKORD_SDK_HOME}/framework/ads/admob/ios/admobfactory.cpp
+        buildPhase: sources
+      - path: ${AKKORD_SDK_HOME}/framework/ads/yandex/ios/implyandexadsios.mm
+        buildPhase: sources
+      - path: ${AKKORD_SDK_HOME}/framework/ads/yandex/ios/yandexadsfactory.cpp
+        buildPhase: sources
+    info:
+      path: Generated/InfoAdsShow.plist
+      properties:
+        GADApplicationIdentifier: ca-app-pub-3940256099942544~1458002511
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.akkord.citest.adsshow
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        AKKORD_SDK_HOME: ${AKKORD_SDK_HOME}
+        HEADER_SEARCH_PATHS: $(AKKORD_SDK_HOME)/framework $(AKKORD_SDK_HOME)/libraries $(inherited)
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+
   # Тесты биллинга на StoreKit 2 (framework/billing/ios_storekit2, ЧЕРНОВИК - framework/billing/ios_storekit2_test/README.md):
   # тестовый App Store (SKTestSession, iOS 17+ на симуляторе); реализация компилируется прямо в бандл, хост - CiTest
   CiBillingTests:
@@ -127,6 +163,10 @@ schemes:
     build:
       targets:
         CiTestSDL: all
+  CiAdsShow:
+    build:
+      targets:
+        CiAdsShow: all
   CiBillingTests:
     build:
       targets:

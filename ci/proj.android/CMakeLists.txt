@@ -3,7 +3,9 @@ cmake_minimum_required(VERSION 3.10.0)
 project(citest VERSION 1.0.0)
 
 set(TARGET_NAME main)
-add_library(${TARGET_NAME} SHARED ./src/main.cpp)
+# main показов рекламы (ci/ads_show) передаёт Gradle: -PadsShow
+set(CITEST_MAIN ./src/main.cpp CACHE STRING "main.cpp of the application")
+add_library(${TARGET_NAME} SHARED ${CITEST_MAIN})
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -funsigned-char -g") # -g: debug symbols for crashlytics
 set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS} -fPIC")
