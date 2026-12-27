@@ -10,6 +10,9 @@ IMAGE="system-images;android-34;google_apis;x86_64"
 TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
+# С ней avdmanager кладёт эмулятор в $XDG_CONFIG_HOME/.android, а сам эмулятор ищет его в ~/.android (так на GitHub)
+unset XDG_CONFIG_HOME
+
 (yes || true) | "$TOOLS/sdkmanager" --licenses > /dev/null || true
 "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
 echo no | "$TOOLS/avdmanager" create avd --force --name ads_show --package "$IMAGE" --device pixel_5 > /dev/null
@@ -31,6 +34,6 @@ for ((i = 0; i < 150; i++)); do
     kill -0 $emulator 2> /dev/null || break
     sleep 2
 done
-echo "::error::the emulator did not boot"
+echo "::error::the emulator did not boot: $(grep -E 'FATAL|ERROR|PANIC|Unknown AVD' "$LOG" | head -n 1)"
 tail -n 30 "$LOG"
 exit 1

@@ -21,7 +21,7 @@ run_scenarios() {
         case "$result" in
             "ADS RESULT OK"*) echo "$name: OK" ;;
             "ADS RESULT NOAD"*) echo "::error::$name: nothing to check in 3 attempts, no ads, an ad of an unknown kind or no application on the screen (not a failure of the code): $result"; failed=1 ;;
-            "") echo "::error::$name: the application gave no result (crash?), see $log"; failed=1 ;;
+            "") echo "::error::$name: the application gave no result (crash?), last line: $(grep -oE 'ADS .*' "$log" | tail -n 1), see $log"; failed=1 ;;
             *) echo "::error::$name: $result"; failed=1 ;;
         esac
     done
