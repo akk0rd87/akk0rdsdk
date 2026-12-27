@@ -32,6 +32,35 @@ static void logErrorOf(Class adapterClass, SEL failed, const char *where) {
     }));
 }
 
+static ads_show::Scenario *runningScenario;
+
+static void watchLoads(Class adapterClass, const char *network) {
+    const SEL load = NSSelectorFromString(@"Load");
+    const std::string name = network;
+    Method method = class_getInstanceMethod(adapterClass, load);
+    auto old = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^(id adapter) {
+        runningScenario->onLoad(name);
+        old(adapter, load);
+    }));
+}
+
+// Yandex сообщает об инициализации когда угодно, на медленном телефоне - через секунды. Здесь - всегда поздно, когда
+// реклама уже загружена: начатую загрузку и показ это сбивать не должно
+static void delayYandexInitialization() {
+    const SEL initialize = NSSelectorFromString(@"initializeSDKWithCompletionHandler:");
+    Method method = class_getClassMethod(NSClassFromString(@"YMAYandexAds"), initialize);
+    auto old = (void (*)(id, SEL, void (^)(void)))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^(id sdk, void (^done)(void)) {
+        old(sdk, initialize, ^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                ads_show::print("ADS        Yandex is initialized");
+                done();
+            });
+        });
+    }));
+}
+
 static void logShowErrors() {
     const SEL show = NSSelectorFromString(@"Show");
     Method method = class_getInstanceMethod(iAdMobInterstitial.class, show);
@@ -83,8 +112,12 @@ static void closeMraid(UIView *view) {
     NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
     NSString *name = arguments.count > 1 ? arguments[1] : @"admob";
     const bool broken = [name isEqualToString:@"broken"];
+    delayYandexInitialization();
     logShowErrors();
+    watchLoads(iAdMobInterstitial.class, "AdMob");
+    watchLoads(NSClassFromString(@"iYandexInterstitial"), "Yandex");
     scenario = std::make_unique<ads_show::Scenario>(name.UTF8String, "ca-app-pub-3940256099942544/4411468910", "demo-interstitial-yandex");
+    runningScenario = scenario.get();
     [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
         if (broken) { // загруженная реклама AdMob пропадает до показа: адаптер обязан сообщить, что показ не состоялся
             [[iAdMobInterstitial defaultInterstitial] setValue:nil forKey:@"interstitial"];

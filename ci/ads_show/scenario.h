@@ -8,12 +8,13 @@
 //
 // Последняя строка вывода: «ADS RESULT OK», «ADS RESULT FAIL <что не так>» (ошибка SDK) либо «ADS RESULT NOAD <...>»
 // (проверить нечего: сеть не дала рекламу за отведённое время или дала такую, которую тест не умеет закрыть - вид
-// рекламы сети меняют, либо машина слишком медленная; запуск повторяют)
+// рекламы сети меняют; запуск повторяют)
 
 #include <chrono>
 #include <cstdio>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include "ads/admanager.h"
 #include "ads/admob/admobfactory.h"
@@ -56,7 +57,7 @@ namespace ads_show {
             lastTick = time;
 
             if (waitingAnswer && time - shownAt > answerLimit) {
-                finish("NOAD " + showing + " did not answer to the show in time: no Opened event or a slow machine");
+                finish("FAIL " + showing + " did not answer to the show");
                 return false;
             }
             manager->tryLoadInterstitial();
@@ -69,6 +70,7 @@ namespace ads_show {
             if (manager->showInterstitialIfAvailable()) {
                 shownAt = time;
                 say("show " + next);
+                requested.erase(next);
                 if (busy) finish("FAIL " + next + " is shown over " + previous);
                 else if (sinceEnd < showDelay - 1) finish("FAIL " + next + " is shown before the delay is over"); // секунды у менеджера целые
             }
@@ -88,7 +90,7 @@ namespace ads_show {
             if (finished) return;
             switch (event) {
             case ads::Event::InterstitialLoaded: say("loaded"); break;
-            case ads::Event::InterstitialFailedToLoad: say("failed to load"); break;
+            case ads::Event::InterstitialFailedToLoad: say("failed to load"); requested.clear(); break; // чья загрузка, событие не говорит
             case ads::Event::InterstitialOpened:
                 say("opened " + showing);
                 onScreen = true;
@@ -113,6 +115,13 @@ namespace ads_show {
             }
         }
 
+        // Адаптер просит у сети рекламу. Второй раз до показа первой - ошибка: новая заменила бы ту, что ждёт или уже на
+        // экране, и события показанной потерялись бы
+        void onLoad(const std::string& network) {
+            const std::lock_guard<std::recursive_mutex> lock(mutex);
+            if (!requested.insert(network).second) finish("FAIL " + network + " is loaded again before its ad is shown");
+        }
+
         // реклама осталась на экране, хотя приложение её закрывало
         void cannotClose() {
             const std::lock_guard<std::recursive_mutex> lock(mutex);
@@ -129,7 +138,7 @@ namespace ads_show {
         static constexpr int showDelay = 5;        // секунды: пауза между показами в этом приложении
         static constexpr double timeLimit = 220;   // на весь сценарий
         // от показа до ответа сети: чуть меньше срока, после которого менеджер перестаёт её ждать (15 с) и показывает
-        // другую. На перегруженной машине событие приходит и позже, хотя реклама давно на экране
+        // другую
         static constexpr double answerLimit = 13.5;
         static constexpr double closeLimit = 90;   // от показа до закрытия
 
@@ -165,6 +174,7 @@ namespace ads_show {
         std::recursive_mutex mutex; // события сети приходят и из других потоков
         std::shared_ptr<ads::Manager> manager = std::make_shared<ads::Manager>();
         std::shared_ptr<ads::Provider> admob, yandex;
+        std::set<std::string> requested; // у кого реклама запрошена и ещё не показана (onLoad)
         std::string showing = "none"; // чей показ запрошен последним
         double lastTick = 0, shownAt = 0, lastEnd = -1000;
         bool onScreen = false, waitingAnswer = false, finished = false;

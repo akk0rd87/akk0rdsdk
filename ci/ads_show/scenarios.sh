@@ -25,7 +25,7 @@ run_scenarios() {
         done
         case "$result" in
             "ADS RESULT OK"*) echo "$name: OK" ;;
-            "ADS RESULT NOAD"*) echo "::error::$name: nothing to check in 3 attempts, most likely not a failure of the code: $result$(story "$log")"; failed=1 ;;
+            "ADS RESULT NOAD"*) echo "::error::$name: nothing to check in 3 attempts, not a failure of the code: $result$(story "$log")"; failed=1 ;;
             "") echo "::error::$name: the application gave no result (crash?), see $log$(story "$log")"; failed=1 ;;
             *) echo "::error::$name: $result$(story "$log")"; failed=1 ;;
         esac
