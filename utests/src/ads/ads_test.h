@@ -179,6 +179,49 @@ TEST(TestSDK, AdsProvider_RewardedVideoCycle) {
     EXPECT_EQ(provider.intLoads, 0);
 }
 
+// награда приходит, пока видео ещё на экране: следующее грузится только после Closed, иначе заменило бы показываемое
+TEST(TestSDK, AdsProvider_RewardDoesNotStartLoadUnderTheVideo) {
+    for (const auto event : { ads::Event::RewardedVideoRewarded, ads::Event::RewardedVideoCompleted }) {
+        ads_test::FakeProvider provider({});
+        provider.tryLoadRewardedVideo(1000);
+        provider.Send(ads::Event::RewardedVideoLoaded);
+        provider.showRewardedVideo();
+        provider.Send(ads::Event::RewardedVideoOpened);
+
+        provider.Send(event);
+        EXPECT_EQ(provider.Rewarded(), ads::RewardedVideoStatus::Showing);
+        provider.tryLoadRewardedVideo(2000);
+        EXPECT_EQ(provider.rewLoads, 1);
+
+        provider.Send(ads::Event::RewardedVideoClosed);
+        provider.tryLoadRewardedVideo(3000);
+        EXPECT_EQ(provider.rewLoads, 2);
+    }
+}
+
+// награда после Closed: следующее видео уже грузится или готово, второй раз его не просят
+TEST(TestSDK, AdsProvider_LateRewardDoesNotRepeatLoad) {
+    for (const auto event : { ads::Event::RewardedVideoRewarded, ads::Event::RewardedVideoCompleted }) {
+        ads_test::FakeProvider provider({});
+        provider.tryLoadRewardedVideo(1000);
+        provider.Send(ads::Event::RewardedVideoLoaded);
+        provider.showRewardedVideo();
+        provider.Send(ads::Event::RewardedVideoClosed);
+        provider.tryLoadRewardedVideo(2000);
+        EXPECT_EQ(provider.rewLoads, 2);
+
+        provider.Send(event); // грузится
+        provider.tryLoadRewardedVideo(3000);
+        EXPECT_EQ(provider.rewLoads, 2);
+
+        provider.Send(ads::Event::RewardedVideoLoaded);
+        provider.Send(event); // готово
+        EXPECT_TRUE(provider.isRewardedVideoLoaded());
+        provider.tryLoadRewardedVideo(4000);
+        EXPECT_EQ(provider.rewLoads, 2);
+    }
+}
+
 TEST(TestSDK, AdsProvider_LoadNeedsUnitsAndInit) {
     ads_test::FakeProvider provider({});
     provider.tryLoadInterstitial(1000, 1000); // нет блоков
@@ -326,8 +369,6 @@ TEST(TestSDK, AdsProvider_RewardedVideoEventStatus) {
         { Event::RewardedVideoOpened, Status::Showing },
         { Event::RewardedVideoStarted, Status::Showing },
         { Event::RewardedVideoClosed, Status::ReadyToLoad },
-        { Event::RewardedVideoCompleted, Status::ReadyToLoad },
-        { Event::RewardedVideoRewarded, Status::ReadyToLoad },
         { Event::RewardedVideoFailedToLoad, Status::ReadyToLoad },
         { Event::RewardedVideoFailedToShow, Status::ReadyToLoad },
         { Event::RewardedVideoLeftApplication, Status::ReadyToLoad },
