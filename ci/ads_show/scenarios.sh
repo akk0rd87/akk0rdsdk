@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Общее для android/run.sh и ios/run.sh: прогоняет сценарии (scenario.h) по очереди.
+# Общее для android/run.sh и ios/run.sh: прогоняет сценарии (scenario.h, video.h) по очереди.
 # Вызывающий скрипт определяет run_scenario <имя> <файл лога>: запускает приложение и ждёт строку «ADS RESULT».
 # Ошибка SDK не повторяется. Проверить нечего (NOAD, см. scenario.h) - ещё две попытки: это сбой не кода.
 
@@ -10,7 +10,7 @@ story() {
 
 run_scenarios() {
     local failed=0 name attempt result log
-    for name in admob yandex broken; do
+    for name in admob yandex broken video_admob video_yandex; do
         for attempt in 1 2 3; do
             log="$LOGS/$name-$attempt.log"
             echo "::group::$name, attempt $attempt"

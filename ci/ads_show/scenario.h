@@ -3,7 +3,7 @@
 // ads::Manager. Каждые полсекунды просит показ, в том числе поверх идущей рекламы, и сам решает, всё ли верно.
 // Приложение вокруг: android/main.cpp, ios/main.mm; рекламу закрывает оно (касаний в CI нет), событие шлёт сеть.
 //
-// Сценарии: admob, yandex - эта сеть первая в списке и показывается дважды подряд; broken - первая AdMob, но её
+// Сценарии видео за награду - video.h. Сценарии Interstitial: admob, yandex - эта сеть первая в списке и показывается дважды подряд; broken - первая AdMob, но её
 // реклама перед показом пропадает: показ срывается, и следующая попытка показывает Yandex.
 //
 // Последняя строка вывода: «ADS RESULT OK», «ADS RESULT FAIL <что не так>» (ошибка SDK) либо «ADS RESULT NOAD <...>»
@@ -21,17 +21,66 @@
 #include "ads/yandex/yandexadsfactory.h"
 
 namespace ads_show {
-    // Сколько держать рекламу на экране. Первая - дольше срока, за который сеть должна ответить менеджеру (15 с):
-    // открытая реклама не должна пускать вторую и после него
-    constexpr int firstHoldSeconds = 18;
-    constexpr int nextHoldSeconds = 4;
-
     void print(const char* line); // приложение: одна строка в лог
 
-    class Scenario : public ads::EventListener {
+    // Общее у сценариев Interstitial и видео
+    class Base : public ads::EventListener {
     public:
-        Scenario(std::string Name, const char* admobUnit, const char* yandexUnit) :
-            name(std::move(Name)), first(name == "yandex" ? "Yandex" : "AdMob"), start(now())
+        explicit Base(std::string Name) : name(std::move(Name)), start(now()) {}
+
+        // звать часто; false - сценарий закончен
+        virtual bool tick() = 0;
+
+        // пора ли закрыть рекламу, которая на экране уже столько секунд
+        virtual bool mayClose(double held) = 0;
+
+        // Адаптер просит у сети рекламу. Второй раз до показа первой - ошибка: новая заменила бы ту, что ждёт или уже на
+        // экране, и события показанной потерялись бы
+        void onLoad(const std::string& network) {
+            const std::lock_guard<std::recursive_mutex> lock(mutex);
+            if (!requested.insert(network).second) finish("FAIL " + network + " is loaded again before its ad is shown");
+        }
+
+        // реклама осталась на экране, хотя приложение её закрывало
+        void cannotClose() {
+            const std::lock_guard<std::recursive_mutex> lock(mutex);
+            finish("NOAD the test does not know how to close this ad of " + showing);
+        }
+
+        void say(const std::string& text) const {
+            char time[32];
+            std::snprintf(time, sizeof(time), "ADS %6.1f ", now() - start);
+            print((time + text).c_str());
+        }
+
+    protected:
+        static constexpr double timeLimit = 220;   // на весь сценарий
+        // от показа до ответа сети: чуть меньше срока, после которого менеджер перестаёт её ждать (15 с) и показывает
+        // другую
+        static constexpr double answerLimit = 13.5;
+
+        static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+        void finish(const std::string& result) {
+            if (finished) return;
+            finished = true;
+            print(("ADS RESULT " + result).c_str());
+        }
+
+        const std::string name;
+        const double start;
+        std::recursive_mutex mutex; // события сети приходят и из других потоков
+        std::shared_ptr<ads::Manager> manager = std::make_shared<ads::Manager>();
+        std::set<std::string> requested; // у кого реклама запрошена и ещё не показана (onLoad)
+        std::string showing = "none"; // чей показ запрошен последним
+        double lastTick = 0, shownAt = 0, lastEnd = -1000;
+        bool onScreen = false, waitingAnswer = false, finished = false;
+    };
+
+    class Interstitials : public Base {
+    public:
+        Interstitials(std::string Name, const char* admobUnit, const char* yandexUnit) :
+            Base(std::move(Name)), first(name == "yandex" ? "Yandex" : "AdMob")
         {
             manager->SetEventListener(this);
             manager->SetIntersitialShowDelay(showDelay);
@@ -48,8 +97,14 @@ namespace ads_show {
             say("start " + name);
         }
 
-        // звать часто; false - сценарий закончен
-        bool tick() {
+        // Первую держим дольше срока, за который сеть должна ответить менеджеру (15 с): открытая реклама не должна
+        // пускать вторую и после него
+        bool mayClose(double held) override {
+            const std::lock_guard<std::recursive_mutex> lock(mutex);
+            return held > (admobShows + yandexShows == 0 ? 18 : 4);
+        }
+
+        bool tick() override {
             const std::lock_guard<std::recursive_mutex> lock(mutex);
             if (finished) return false;
             const double time = now();
@@ -115,34 +170,9 @@ namespace ads_show {
             }
         }
 
-        // Адаптер просит у сети рекламу. Второй раз до показа первой - ошибка: новая заменила бы ту, что ждёт или уже на
-        // экране, и события показанной потерялись бы
-        void onLoad(const std::string& network) {
-            const std::lock_guard<std::recursive_mutex> lock(mutex);
-            if (!requested.insert(network).second) finish("FAIL " + network + " is loaded again before its ad is shown");
-        }
-
-        // реклама осталась на экране, хотя приложение её закрывало
-        void cannotClose() {
-            const std::lock_guard<std::recursive_mutex> lock(mutex);
-            finish("NOAD the test does not know how to close this ad of " + showing);
-        }
-
-        void say(const std::string& text) const {
-            char time[32];
-            std::snprintf(time, sizeof(time), "ADS %6.1f ", now() - start);
-            print((time + text).c_str());
-        }
-
     private:
         static constexpr int showDelay = 5;        // секунды: пауза между показами в этом приложении
-        static constexpr double timeLimit = 220;   // на весь сценарий
-        // от показа до ответа сети: чуть меньше срока, после которого менеджер перестаёт её ждать (15 с) и показывает
-        // другую
-        static constexpr double answerLimit = 13.5;
         static constexpr double closeLimit = 90;   // от показа до закрытия
-
-        static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
         // кого покажет менеджер: первого по порядку, у кого есть реклама
         std::string loadedNetwork() const {
@@ -163,21 +193,8 @@ namespace ads_show {
             return yandexShows > yandexBeforeFailure;
         }
 
-        void finish(const std::string& result) {
-            if (finished) return;
-            finished = true;
-            print(("ADS RESULT " + result).c_str());
-        }
-
-        const std::string name, first;
-        const double start;
-        std::recursive_mutex mutex; // события сети приходят и из других потоков
-        std::shared_ptr<ads::Manager> manager = std::make_shared<ads::Manager>();
+        const std::string first;
         std::shared_ptr<ads::Provider> admob, yandex;
-        std::set<std::string> requested; // у кого реклама запрошена и ещё не показана (onLoad)
-        std::string showing = "none"; // чей показ запрошен последним
-        double lastTick = 0, shownAt = 0, lastEnd = -1000;
-        bool onScreen = false, waitingAnswer = false, finished = false;
         int admobShows = 0, yandexShows = 0, yandexBeforeFailure = -1, failures = 0;
         bool afterFailure = false; // последний показ сорвался, новый ещё не открылся
         int skipped = 0; // сколько раз подряд после этого готовая реклама не показана

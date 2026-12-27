@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
-#include "../scenario.h"
+#include "../video.h"
 
 void ads_show::print(const char* line) {
     std::fprintf(stderr, "%s\n", line);
@@ -15,6 +15,8 @@ void ads_show::print(const char* line) {
 
 @interface iAdMobInterstitial : NSObject // framework/ads/admob/ios/impladmobios.mm
 + (instancetype)defaultInterstitial;
+@end
+@interface iAdMobRewardedVideo : NSObject // там же
 @end
 
 static void printError(const char *where, NSError *error) {
@@ -32,7 +34,7 @@ static void logErrorOf(Class adapterClass, SEL failed, const char *where) {
     }));
 }
 
-static ads_show::Scenario *runningScenario;
+static ads_show::Base *runningScenario;
 
 static void watchLoads(Class adapterClass, const char *network) {
     const SEL load = NSSelectorFromString(@"Load");
@@ -61,12 +63,12 @@ static void delayYandexInitialization() {
     }));
 }
 
-static void logShowErrors() {
+static void logAdMobCanPresent(Class adapterClass, NSString *adKey) {
     const SEL show = NSSelectorFromString(@"Show");
-    Method method = class_getInstanceMethod(iAdMobInterstitial.class, show);
+    Method method = class_getInstanceMethod(adapterClass, show);
     auto oldShow = (void (*)(id, SEL))method_getImplementation(method);
     method_setImplementation(method, imp_implementationWithBlock(^(NSObject *adapter) {
-        GADInterstitialAd *ad = [adapter valueForKey:@"interstitial"];
+        GADInterstitialAd *ad = [adapter valueForKey:adKey]; // у GADRewardedAd метод такой же
         UIViewController *root = UIApplication.sharedApplication.delegate.window.rootViewController;
         NSError *error = nil;
         if (ad && ![ad canPresentFromRootViewController:root error:&error]) {
@@ -74,7 +76,13 @@ static void logShowErrors() {
         }
         oldShow(adapter, show);
     }));
+}
 
+static void logShowErrors() {
+    logAdMobCanPresent(iAdMobInterstitial.class, @"interstitial");
+    logAdMobCanPresent(iAdMobRewardedVideo.class, @"rewardedAd");
+    logErrorOf(iAdMobRewardedVideo.class, @selector(ad:didFailToPresentFullScreenContentWithError:), "AdMob");
+    logErrorOf(NSClassFromString(@"iYandexRewardedVideo"), NSSelectorFromString(@"rewardedAd:didFailToShowWithError:"), "Yandex");
     logErrorOf(iAdMobInterstitial.class, @selector(ad:didFailToPresentFullScreenContentWithError:), "AdMob");
     logErrorOf(NSClassFromString(@"iYandexInterstitial"), NSSelectorFromString(@"interstitialAd:didFailToShowWithError:"), "Yandex");
 }
@@ -95,10 +103,9 @@ static void closeMraid(UIView *view) {
 @end
 
 @implementation AdsShowDelegate {
-    std::unique_ptr<ads_show::Scenario> scenario;
-    NSDate *closeAt; // когда закрыть рекламу, которая сейчас на экране
-    bool closing;    // уже закрываем
-    int shown;
+    std::unique_ptr<ads_show::Base> scenario;
+    NSDate *openedAt;  // когда появилась реклама, которая сейчас на экране
+    NSDate *closingAt; // когда начали её закрывать
     UIViewController *screen; // экран рекламы на прошлом шаге
     NSDate *lastStep;
 }
@@ -116,7 +123,10 @@ static void closeMraid(UIView *view) {
     logShowErrors();
     watchLoads(iAdMobInterstitial.class, "AdMob");
     watchLoads(NSClassFromString(@"iYandexInterstitial"), "Yandex");
-    scenario = std::make_unique<ads_show::Scenario>(name.UTF8String, "ca-app-pub-3940256099942544/4411468910", "demo-interstitial-yandex");
+    watchLoads(iAdMobRewardedVideo.class, "AdMob");
+    watchLoads(NSClassFromString(@"iYandexRewardedVideo"), "Yandex");
+    scenario = ads_show::create(name.UTF8String, { "ca-app-pub-3940256099942544/4411468910",
+        "ca-app-pub-3940256099942544/1712485313", "demo-interstitial-yandex", "demo-rewarded-yandex" });
     runningScenario = scenario.get();
     [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
         if (broken) { // загруженная реклама AdMob пропадает до показа: адаптер обязан сообщить, что показ не состоялся
@@ -149,19 +159,19 @@ static void closeMraid(UIView *view) {
 - (void)closeAd {
     UIViewController *root = self.window.rootViewController;
     if (!root.presentedViewController) {
-        closeAt = nil;
-        closing = false;
+        openedAt = closingAt = nil;
     }
-    else if (!closeAt) {
-        closeAt = [NSDate dateWithTimeIntervalSinceNow:shown++ == 0 ? ads_show::firstHoldSeconds : ads_show::nextHoldSeconds];
+    else if (!openedAt) {
+        openedAt = NSDate.date;
     }
-    else if (closeAt.timeIntervalSinceNow < 0 && closing) {
-        scenario->cannotClose();
+    else if (closingAt) {
+        if (closingAt.timeIntervalSinceNow < -8) { // к этому времени её на экране быть не должно
+            scenario->cannotClose();
+        }
     }
-    else if (closeAt.timeIntervalSinceNow < 0) {
-        closing = true;
+    else if (scenario->mayClose(-openedAt.timeIntervalSinceNow)) {
         scenario->say("closing");
-        closeAt = [NSDate dateWithTimeIntervalSinceNow:8]; // к этому времени её на экране быть не должно
+        closingAt = NSDate.date;
         if ([NSStringFromClass(root.presentedViewController.class) hasPrefix:@"MobileAdsCore."]) {
             closeMraid(root.presentedViewController.view);
         }

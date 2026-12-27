@@ -5,18 +5,16 @@ import android.app.Application;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import java.lang.reflect.Field;
 import org.akkord.lib.AdMobAdapter;
 
 // Показы рекламы на эмуляторе (ci/ads_show): передаёт сценарий в main и закрывает рекламу. В обычную сборку CI не входит
 public class AdsShowActivity extends CiTestActivity implements Application.ActivityLifecycleCallbacks {
-    // как в scenario.h: firstHoldSeconds, nextHoldSeconds
-    private static final int FIRST_HOLD_SECONDS = 18;
-    private static final int NEXT_HOLD_SECONDS = 4;
-
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private int shown = 0;
+
+    private static native boolean mayClose(double heldSeconds); // main.cpp
 
     @Override
     protected String[] getArguments() {
@@ -65,8 +63,20 @@ public class AdsShowActivity extends CiTestActivity implements Application.Activ
         if (activity instanceof AdsShowActivity) {
             return;
         }
-        final int hold = shown++ == 0 ? FIRST_HOLD_SECONDS : NEXT_HOLD_SECONDS;
-        handler.postDelayed(activity::finish, hold * 1000L);
+        final long opened = SystemClock.elapsedRealtime();
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (activity.isFinishing()) {
+                    return;
+                }
+                if (mayClose((SystemClock.elapsedRealtime() - opened) / 1000.0)) {
+                    activity.finish();
+                } else {
+                    handler.postDelayed(this, 250);
+                }
+            }
+        }, 250);
     }
 
     @Override public void onActivityStarted(Activity activity) {}
