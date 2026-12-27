@@ -283,6 +283,7 @@ class AdMobAdapter {
                             }
                         } catch (e: Exception) {
                             Utils.handleException(e, "interstitialLoad: runOnUiThread")
+                            interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
                         }
                     })
                 } else {
@@ -291,6 +292,7 @@ class AdMobAdapter {
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialLoad")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
             }
         }
 
@@ -313,6 +315,7 @@ class AdMobAdapter {
                             }
                         } catch (e: Exception) {
                             Utils.handleException(e, "rewardedVideoLoad: runOnUiThread")
+                            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
                         }
                     })
                 } else {
@@ -321,9 +324,11 @@ class AdMobAdapter {
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoLoad")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
             }
         }
 
+        // Любой несостоявшийся показ - FAILED_TO_SHOW: без события сеть до перезапуска остаётся в статусе Showing и не грузит
         @JvmStatic
         fun interstitialShow(): Int {
             try {
@@ -331,16 +336,20 @@ class AdMobAdapter {
                 Utils.logFirebaseInterstitialShow(ADS_SOURCE, InterstitialUnitID)
                 getContext().runOnUiThread(Runnable {
                     try {
-                        mInterstitialAd?.fullScreenContentCallback = mInterstitialContentCallback
-                        mInterstitialAd?.show(getContext())
+                        val ad = checkNotNull(mInterstitialAd) { "no interstitial to show" }
+                        ad.fullScreenContentCallback = mInterstitialContentCallback
+                        ad.show(getContext())
                     } catch (e: Exception) {
                         Utils.handleException(e, "interstitialShow: runOnUiThread")
+                        mInterstitialAd = null
+                        interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
                     }
                 })
 
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialShow")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
                 return -1
             }
         }
@@ -352,16 +361,20 @@ class AdMobAdapter {
                 Utils.logFirebaseRewardedVideoShow(ADS_SOURCE, RewardedVideoUnitID)
                 getContext().runOnUiThread(Runnable {
                     try {
-                        mRewardedAd?.fullScreenContentCallback = mRewardedContentCallback
-                        mRewardedAd?.show(getContext(), mRewardedCallback)
+                        val ad = checkNotNull(mRewardedAd) { "no rewarded video to show" }
+                        ad.fullScreenContentCallback = mRewardedContentCallback
+                        ad.show(getContext(), mRewardedCallback)
                     } catch (e: Exception) {
                         Utils.handleException(e, "rewardedVideoShow: runOnUiThread")
+                        mRewardedAd = null
+                        rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                     }
                 })
 
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoShow")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                 return -1
             }
         }

@@ -133,7 +133,7 @@ bool                                    ads::Yandex::iOSProvider::wasInited = fa
         ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToShow);
     }
     catch (NSException * ex) {
-        ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToLoad);
+        ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToShow);
     }
 };
 
@@ -352,14 +352,11 @@ ads::Yandex::Provider (cbk) {
     // YMAMobileAds was renamed to YMAYandexAds in YandexMobileAds 8.x.
     [YMAYandexAds initializeSDKWithCompletionHandler:^{
         yandexLog("initializeSDKWithCompletionHandler success");
-        wasInited = true;
-        interstitialStatus = ads::InterstitialStatus::ReadyToLoad;
-        rewardedVideoStatus = ads::RewardedVideoStatus::ReadyToLoad;
     }];
 
-    // почему-то сейчас колбек не вызывается, поэтому ставим признак инициализациия явно
-    // формально документация обещает автоматическую инициализацию, при вызове load рекламы
-    // поэтому ставим явно здесь
+    // Конца инициализации не ждём: колбек приходил не во всех версиях, а load, по документации, инициализирует SDK сам.
+    // Из колбека статусы не менять: он приходит уже во время загрузки или показа, и сеть грузила бы рекламу ещё раз -
+    // вторая заменяла показанную в iYandexInterstitial, и Opened или Closed от показанной терялись
     wasInited = true;
     interstitialStatus = ads::InterstitialStatus::ReadyToLoad;
     rewardedVideoStatus = ads::RewardedVideoStatus::ReadyToLoad;

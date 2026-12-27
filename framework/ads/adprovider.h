@@ -161,11 +161,9 @@ namespace ads {
                 break;
 
             case ads::Event::RewardedVideoClosed:
-            case ads::Event::RewardedVideoCompleted:
             case ads::Event::RewardedVideoFailedToLoad:
             case ads::Event::RewardedVideoFailedToShow:
             case ads::Event::RewardedVideoLeftApplication:
-            case ads::Event::RewardedVideoRewarded:
                 rewardedVideoStatus = RewardedVideoStatus::ReadyToLoad;
                 break;
 
@@ -176,6 +174,12 @@ namespace ads {
             case ads::Event::RewardedVideoOpened:
             case ads::Event::RewardedVideoStarted:
                 rewardedVideoStatus = RewardedVideoStatus::Showing;
+                break;
+
+            // Награда ничего не говорит о том, что на экране: приходит и до Closed, и после. Грузить следующее видео до
+            // Closed нельзя: адаптер держит одно, и новое заменило бы то, что ещё показывается
+            case ads::Event::RewardedVideoCompleted:
+            case ads::Event::RewardedVideoRewarded:
                 break;
             }
 

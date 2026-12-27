@@ -63,7 +63,7 @@ class VKAdsAdapter {
         override fun onDisplay(interstitialAd: InterstitialAd) {
             try {
                 Log.d(getTag(), "mInterstitialAd: onDisplay")
-                //interstitialCallbackLocal(EVENT_INTERSTITIAL_CLOSED)
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_OPENED)
             } catch (e: Exception) {
                 Utils.handleException(e, "MyInterstitialCallback.onDisplay")
             }
@@ -240,11 +240,16 @@ class VKAdsAdapter {
                 Log.d(getTag(), "VKADS: interstitialLoad")
                 if (mInitializationCompleted) {
                     getContext().runOnUiThread(Runnable {
-                        InterstitialUnitID?.let { unitId ->
-                            mInterstitialAd = InterstitialAd(unitId, getContext()).apply {
-                                listener = mInterstitialCallback
+                        try {
+                            InterstitialUnitID?.let { unitId ->
+                                mInterstitialAd = InterstitialAd(unitId, getContext()).apply {
+                                    listener = mInterstitialCallback
+                                }
+                                mInterstitialAd?.load()
                             }
-                            mInterstitialAd?.load()
+                        } catch (e: Exception) {
+                            Utils.handleException(e, "interstitialLoad: runOnUiThread")
+                            interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
                         }
                     })
                 } else {
@@ -253,6 +258,7 @@ class VKAdsAdapter {
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialLoad")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
             }
         }
 
@@ -261,11 +267,16 @@ class VKAdsAdapter {
             try {
                 if (mInitializationCompleted) {
                     getContext().runOnUiThread(Runnable {
-                        RewardedVideoUnitID?.let { unitId ->
-                            mRewardedAd = RewardedAd(unitId, getContext()).apply {
-                                listener = mRewardedCallback
+                        try {
+                            RewardedVideoUnitID?.let { unitId ->
+                                mRewardedAd = RewardedAd(unitId, getContext()).apply {
+                                    listener = mRewardedCallback
+                                }
+                                mRewardedAd?.load()
                             }
-                            mRewardedAd?.load()
+                        } catch (e: Exception) {
+                            Utils.handleException(e, "rewardedVideoLoad: runOnUiThread")
+                            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
                         }
                     })
                 } else {
@@ -274,9 +285,11 @@ class VKAdsAdapter {
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoLoad")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
             }
         }
 
+        // Любой несостоявшийся показ - FAILED_TO_SHOW: без события сеть до перезапуска остаётся в статусе Showing и не грузит
         @JvmStatic
         fun interstitialShow(): Int {
             Log.d(getTag(), "VKADS: interstitialShow")
@@ -284,13 +297,15 @@ class VKAdsAdapter {
                 Utils.logFirebaseInterstitialShow(ADS_SOURCE, InterstitialUnitID?.toString())
                 getContext().runOnUiThread(Runnable {
                     try {
-                        mInterstitialAd?.show(getContext())
+                        checkNotNull(mInterstitialAd) { "no interstitial to show" }.show(getContext())
                     } catch (e: Exception) {
                         Utils.handleException(e, "interstitialShow: runOnUiThread")
+                        interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
                     }
                 })
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialShow")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
                 return -1
             }
             return 0
@@ -302,13 +317,15 @@ class VKAdsAdapter {
                 Utils.logFirebaseRewardedVideoShow(ADS_SOURCE, RewardedVideoUnitID?.toString())
                 getContext().runOnUiThread(Runnable {
                     try {
-                        mRewardedAd?.show(getContext())
+                        checkNotNull(mRewardedAd) { "no rewarded video to show" }.show(getContext())
                     } catch (e: Exception) {
                         Utils.handleException(e, "rewardedVideoShow: runOnUiThread")
+                        rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                     }
                 })
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoShow")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                 return -1
             }
             return 0

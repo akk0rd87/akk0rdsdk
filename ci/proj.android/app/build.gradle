@@ -12,6 +12,9 @@ def proGuardParamsDir      = System.getenv('AKKORD_SDK_HOME') + "/framework/core
 def minSdkVersionValue    = getMinSdkVersion()
 def targetSdkVersionValue = getTargetSdkVersion()
 
+// -PadsShow=<ABI>: вместо обычного CI-приложения - показы рекламы на эмуляторе (ci/ads_show), только debug
+def adsShowAbi = project.findProperty('adsShow')
+
 android {
     namespace = 'org.popapp.citest'
     compileSdkVersion rootProject.ext.compileSdkVersion
@@ -23,7 +26,13 @@ android {
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_shared"
+                if (adsShowAbi) {
+                    arguments "-DCITEST_MAIN=${akkord_sdk_path}/ci/ads_show/android/main.cpp"
+                }
             }
+        }
+        if (adsShowAbi) {
+            ndk { abiFilters adsShowAbi }
         }
     }
     externalNativeBuild {
@@ -36,6 +45,15 @@ android {
         unitTests.returnDefaultValues = true
     }
     sourceSets {
+        if (adsShowAbi) {
+            debug {
+                manifest.srcFile "${akkord_sdk_path}/ci/ads_show/android/AndroidManifest.xml"
+                java.srcDir "${akkord_sdk_path}/ci/ads_show/android/java/"
+            }
+        }
+        test { // общие для всех магазинов
+            kotlin.srcDir "${akkord_sdk_path}/framework/ads/android_test/"
+        }
         testRuStore {
             kotlin.srcDir "${akkord_sdk_path}/framework/billing/rustore_pay_test/"
         }
@@ -73,7 +91,7 @@ android {
             firebaseCrashlytics { nativeSymbolUploadEnabled true }
         }
         debug {
-            minifyEnabled true
+            minifyEnabled !adsShowAbi // сценарий broken находит поле AdMobAdapter по имени
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), file(proGuardParamsDir + 'proguard-rules_debug.pro').absolutePath
         }
     }
