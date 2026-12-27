@@ -1,5 +1,4 @@
 {
-  "originHash" : "9820c5cd21c1b76d62c8ba21bfd09fa8fd334d7d0b7baacfe7928b402ea9cca9",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -44,6 +43,15 @@
       "state" : {
         "revision" : "0208e2681ec81f8a9c81084696f60fcce26cb7ee",
         "version" : "3.7.0"
+      }
+    },
+    {
+      "identity" : "googleads-mobile-ios-mediation-unity",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/googleads/googleads-mobile-ios-mediation-unity",
+      "state" : {
+        "revision" : "85ed786e866d6de9cdb30c9059c36d77bcb76af4",
+        "version" : "4.22.0"
       }
     },
     {
@@ -119,6 +127,15 @@
       }
     },
     {
+      "identity" : "mintegraladsdk-swift-package",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Mintegral-official/MintegralAdSDK-Swift-Package",
+      "state" : {
+        "revision" : "998c72bbc49ee72b8a5c15c03ac8ea107f947971",
+        "version" : "8.0.7"
+      }
+    },
+    {
       "identity" : "nanopb",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/firebase/nanopb.git",
@@ -173,6 +190,24 @@
       }
     },
     {
+      "identity" : "unity-ads-swift-package",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Unity-Technologies/Unity-Ads-Swift-Package.git",
+      "state" : {
+        "revision" : "0e6a0bb207582a954de5d076a20c28d9d5d0686f",
+        "version" : "4.22.0"
+      }
+    },
+    {
+      "identity" : "vungleadssdk-swiftpackagemanager",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Vungle/VungleAdsSDK-SwiftPackageManager",
+      "state" : {
+        "revision" : "9aa28fe48cc8b3e03dc21ec9163303f4ccbedc46",
+        "version" : "7.7.5"
+      }
+    },
+    {
       "identity" : "yandex-ads-sdk-ios",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/yandexmobile/yandex-ads-sdk-ios",
@@ -182,5 +217,5 @@
       }
     }
   ],
-  "version" : 3
+  "version" : 2
 }
