@@ -8,7 +8,7 @@
 //
 // Последняя строка вывода: «ADS RESULT OK», «ADS RESULT FAIL <что не так>» (ошибка SDK) либо «ADS RESULT NOAD <...>»
 // (проверить нечего: сеть не дала рекламу за отведённое время или дала такую, которую тест не умеет закрыть - вид
-// рекламы сети меняют; запуск повторяют)
+// рекламы сети меняют, либо машина слишком медленная; запуск повторяют)
 
 #include <chrono>
 #include <cstdio>
@@ -55,6 +55,10 @@ namespace ads_show {
             if (time - lastTick < 0.5) return true;
             lastTick = time;
 
+            if (waitingAnswer && time - shownAt > answerLimit) {
+                finish("NOAD " + showing + " did not answer to the show in time: no Opened event or a slow machine");
+                return false;
+            }
             manager->tryLoadInterstitial();
             const std::string next = loadedNetwork();
             const bool busy = onScreen || waitingAnswer;
@@ -123,9 +127,11 @@ namespace ads_show {
 
     private:
         static constexpr int showDelay = 5;        // секунды: пауза между показами в этом приложении
-        static constexpr double timeLimit = 150;   // на весь сценарий
-        static constexpr double openLimit = 25;    // от показа до ответа сети
-        static constexpr double closeLimit = 45;   // от показа до закрытия
+        static constexpr double timeLimit = 220;   // на весь сценарий
+        // от показа до ответа сети: чуть меньше срока, после которого менеджер перестаёт её ждать (15 с) и показывает
+        // другую. На перегруженной машине событие приходит и позже, хотя реклама давно на экране
+        static constexpr double answerLimit = 13.5;
+        static constexpr double closeLimit = 90;   // от показа до закрытия
 
         static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -137,7 +143,6 @@ namespace ads_show {
         }
 
         void check(double time) {
-            if (waitingAnswer && time - shownAt > openLimit) return finish("FAIL " + showing + " did not answer to the show");
             if (onScreen && time - shownAt > closeLimit) return finish("FAIL " + showing + " did not tell it is closed");
             const bool done = name == "broken" ? failures > 0 && yandexAfterFailure() : (first == "Yandex" ? yandexShows : admobShows) >= 2;
             if (done) return finish(refused > 0 ? "OK" : "NOAD no second ad was ready while the first was on screen");

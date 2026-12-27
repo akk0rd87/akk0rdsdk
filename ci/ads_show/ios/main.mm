@@ -5,6 +5,7 @@
 #import <objc/runtime.h>
 #include <cstdlib>
 #include <memory>
+#include <string>
 #include "../scenario.h"
 
 void ads_show::print(const char* line) {
@@ -17,12 +18,21 @@ void ads_show::print(const char* line) {
 @end
 
 static void printError(const char *where, NSError *error) {
-    ads_show::print([NSString stringWithFormat:@"ADS AdMob, %s: %@ %ld %@", where, error.domain, (long)error.code,
+    ads_show::print([NSString stringWithFormat:@"ADS        error, %s: %@ %ld %@", where, error.domain, (long)error.code,
         error.localizedDescription].UTF8String);
 }
 
-// Адаптер SDK сообщает только, что показ сорвался. Тесту нужна и причина: пишем её в лог перед вызовом самого адаптера
-static void logAdMobErrors() {
+// Адаптеры SDK сообщают только, что показ сорвался. Тесту нужна и причина: пишем её в лог перед вызовом самого адаптера
+static void logErrorOf(Class adapterClass, SEL failed, const char *where) {
+    Method method = class_getInstanceMethod(adapterClass, failed);
+    auto old = (void (*)(id, SEL, id, NSError *))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^(id adapter, id ad, NSError *error) {
+        printError(where, error);
+        old(adapter, failed, ad, error);
+    }));
+}
+
+static void logShowErrors() {
     const SEL show = NSSelectorFromString(@"Show");
     Method method = class_getInstanceMethod(iAdMobInterstitial.class, show);
     auto oldShow = (void (*)(id, SEL))method_getImplementation(method);
@@ -31,18 +41,13 @@ static void logAdMobErrors() {
         UIViewController *root = UIApplication.sharedApplication.delegate.window.rootViewController;
         NSError *error = nil;
         if (ad && ![ad canPresentFromRootViewController:root error:&error]) {
-            printError("canPresent", error);
+            printError("AdMob canPresent", error);
         }
         oldShow(adapter, show);
     }));
 
-    const SEL failed = @selector(ad:didFailToPresentFullScreenContentWithError:);
-    method = class_getInstanceMethod(iAdMobInterstitial.class, failed);
-    auto oldFailed = (void (*)(id, SEL, id, NSError *))method_getImplementation(method);
-    method_setImplementation(method, imp_implementationWithBlock(^(NSObject *adapter, id ad, NSError *error) {
-        printError("didFailToPresent", error);
-        oldFailed(adapter, failed, ad, error);
-    }));
+    logErrorOf(iAdMobInterstitial.class, @selector(ad:didFailToPresentFullScreenContentWithError:), "AdMob");
+    logErrorOf(NSClassFromString(@"iYandexInterstitial"), NSSelectorFromString(@"interstitialAd:didFailToShowWithError:"), "Yandex");
 }
 
 // Реклама Yandex - веб-страница, и крестик, где бы он ни был нарисован, вызывает в ней mraid.close() (стандарт MRAID).
@@ -65,6 +70,8 @@ static void closeMraid(UIView *view) {
     NSDate *closeAt; // когда закрыть рекламу, которая сейчас на экране
     bool closing;    // уже закрываем
     int shown;
+    UIViewController *screen; // экран рекламы на прошлом шаге
+    NSDate *lastStep;
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
@@ -76,18 +83,33 @@ static void closeMraid(UIView *view) {
     NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
     NSString *name = arguments.count > 1 ? arguments[1] : @"admob";
     const bool broken = [name isEqualToString:@"broken"];
-    logAdMobErrors();
+    logShowErrors();
     scenario = std::make_unique<ads_show::Scenario>(name.UTF8String, "ca-app-pub-3940256099942544/4411468910", "demo-interstitial-yandex");
     [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
         if (broken) { // загруженная реклама AdMob пропадает до показа: адаптер обязан сообщить, что показ не состоялся
             [[iAdMobInterstitial defaultInterstitial] setValue:nil forKey:@"interstitial"];
         }
+        [self logStep];
         if (!self->scenario->tick()) {
             std::exit(0);
         }
         [self closeAd];
     }];
     return YES;
+}
+
+// Ход показа глазами приложения: экран рекламы появился и ушёл, главный поток стоял (медленная машина)
+- (void)logStep {
+    const double pause = lastStep ? -lastStep.timeIntervalSinceNow : 0;
+    lastStep = NSDate.date;
+    if (pause > 1.5) {
+        scenario->say("main thread was busy for " + std::to_string(int(pause * 10) / 10.0).substr(0, 4) + " s");
+    }
+    UIViewController *now = self.window.rootViewController.presentedViewController;
+    if (now != screen) {
+        scenario->say(now ? std::string("screen ") + NSStringFromClass(now.class).UTF8String : "screen is gone");
+        screen = now;
+    }
 }
 
 // Экран рекламы - контроллер сети поверх нашего. О закрытии сообщает сама сеть
@@ -105,6 +127,7 @@ static void closeMraid(UIView *view) {
     }
     else if (closeAt.timeIntervalSinceNow < 0) {
         closing = true;
+        scenario->say("closing");
         closeAt = [NSDate dateWithTimeIntervalSinceNow:8]; // к этому времени её на экране быть не должно
         if ([NSStringFromClass(root.presentedViewController.class) hasPrefix:@"MobileAdsCore."]) {
             closeMraid(root.presentedViewController.view);

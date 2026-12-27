@@ -5,7 +5,7 @@
 
 # ход сценария одной строкой: %0A в сообщении GitHub - перевод строки
 story() {
-    grep -oE 'ADS .*' "$1" | tail -n 25 | tr -d '\r' | awk '{printf "%%0A%s", $0}'
+    grep -oE 'ADS .*' "$1" | tail -n 40 | tr -d '\r' | awk '{printf "%%0A%s", $0}'
 }
 
 run_scenarios() {
@@ -17,7 +17,7 @@ run_scenarios() {
             run_scenario "$name" "$log"
             grep -oE 'ADS .*' "$log" || true
             echo "::endgroup::"
-            result=$(grep -oE 'ADS RESULT .*' "$log" | head -n 1 || true)
+            result=$(grep -oE 'ADS RESULT .*' "$log" | head -n 1 | tr -d '\r' || true)
             case "$result" in
                 "ADS RESULT NOAD"*) echo "$name: $result" ;;
                 *) break ;;
@@ -25,7 +25,7 @@ run_scenarios() {
         done
         case "$result" in
             "ADS RESULT OK"*) echo "$name: OK" ;;
-            "ADS RESULT NOAD"*) echo "::error::$name: nothing to check in 3 attempts, no ads, an ad of an unknown kind or no application on the screen (not a failure of the code): $result$(story "$log")"; failed=1 ;;
+            "ADS RESULT NOAD"*) echo "::error::$name: nothing to check in 3 attempts, most likely not a failure of the code: $result$(story "$log")"; failed=1 ;;
             "") echo "::error::$name: the application gave no result (crash?), see $log$(story "$log")"; failed=1 ;;
             *) echo "::error::$name: $result$(story "$log")"; failed=1 ;;
         esac

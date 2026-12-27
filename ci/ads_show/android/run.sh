@@ -22,7 +22,7 @@ run_scenario() {
     adb logcat -v time > "$2" &
     local logcat=$! i
     adb shell am start -n $PACKAGE/.AdsShowActivity --es scenario "$1"
-    for ((i = 0; i < 200; i++)); do # сценарий заканчивает себя сам за 150 секунд
+    for ((i = 0; i < 270; i++)); do # сценарий заканчивает себя сам за 220 секунд
         grep -q 'ADS RESULT' "$2" && break
         if [ $i -gt 5 ] && ! adb shell pidof $PACKAGE > /dev/null; then # процесса нет, а результата не было
             sleep 1

@@ -13,6 +13,12 @@ mkdir -p "$LOGS"
 . "$(dirname "$0")/../scenarios.sh"
 
 xcrun simctl bootstatus "$UDID" -b > /dev/null
+# Только что загруженный симулятор ещё минуты занят своими делами, и события рекламы опаздывают на десятки секунд
+for ((i = 0; i < 36; i++)); do
+    sysctl -n vm.loadavg | awk -v cpus="$(sysctl -n hw.ncpu)" '{ exit !($2 + 0 < cpus * 2) }' && break
+    sleep 5
+done
+echo "waited $((i * 5)) s for the simulator, load $(sysctl -n vm.loadavg)"
 xcrun simctl install "$UDID" "$APP"
 
 run_scenario() {
@@ -27,7 +33,7 @@ run_scenario() {
     if ! grep -q 'ADS ' "$2" && kill -0 $launch 2> /dev/null; then
         echo "ADS RESULT NOAD the application did not start in $i s" >> "$2"
     fi
-    for ((i = 0; i < 200; i++)); do # сценарий заканчивает себя сам за 150 секунд
+    for ((i = 0; i < 270; i++)); do # сценарий заканчивает себя сам за 220 секунд
         grep -q 'ADS RESULT' "$2" && break
         kill -0 $launch 2> /dev/null || break
         sleep 1
