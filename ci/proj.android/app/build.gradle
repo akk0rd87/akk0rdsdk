@@ -36,6 +36,9 @@ android {
         unitTests.returnDefaultValues = true
     }
     sourceSets {
+        test { // общие для всех магазинов
+            kotlin.srcDir "${akkord_sdk_path}/framework/ads/android_test/"
+        }
         testRuStore {
             kotlin.srcDir "${akkord_sdk_path}/framework/billing/rustore_pay_test/"
         }

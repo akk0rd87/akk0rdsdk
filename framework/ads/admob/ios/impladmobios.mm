@@ -103,9 +103,11 @@ didFailToPresentFullScreenContentWithError:(nonnull NSError *)error {
     ads::AdMob::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToShow);
 }
 
-/// Tells the delegate that the ad presented full screen content.
-- (void)adDidPresentFullScreenContent:(nonnull id<GADFullScreenPresentingAd>)ad {
-    admobLog(@"Ad did present full screen content.");
+/// Tells the delegate that the ad will present full screen content.
+/// (adDidPresentFullScreenContent в SDK больше нет: его не вызывают)
+- (void)adWillPresentFullScreenContent:(nonnull id<GADFullScreenPresentingAd>)ad {
+    admobLog(@"Ad will present full screen content.");
+    ads::AdMob::iOSProvider::onAdEvent(ads::Event::InterstitialOpened);
 }
 
 /// Tells the delegate that the ad dismissed full screen content.

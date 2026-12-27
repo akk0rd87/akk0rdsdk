@@ -133,7 +133,7 @@ bool                                    ads::Yandex::iOSProvider::wasInited = fa
         ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToShow);
     }
     catch (NSException * ex) {
-        ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToLoad);
+        ads::Yandex::iOSProvider::onAdEvent(ads::Event::InterstitialFailedToShow);
     }
 };
 

@@ -120,23 +120,32 @@ class YandexAdsAdapter {
                 destroy()
                 adRequestConfiguration?.let { config ->
                     CoroutineScope(Dispatchers.Main).launch {
-                        loader.loadAd(config, this@MyInterstitialManager)
+                        try {
+                            loader.loadAd(config, this@MyInterstitialManager)
+                        } catch (e: Exception) {
+                            Utils.handleException(e, "interstitialLoad: main thread")
+                            interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
+                        }
                     }
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialLoad")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
             }
         }
 
+        // Любой несостоявшийся показ - FAILED_TO_SHOW: без события сеть до перезапуска остаётся в статусе Showing и не грузит
         fun interstitialShow(): Int {
             try {
                 Log.d(getTag(), "YandexADS: InterstitialShow")
                 Utils.logFirebaseInterstitialShow(ADS_SOURCE, interstitialUnitId)
-                mInterstitialAd?.setAdEventListener(this)
-                mInterstitialAd?.show(getContext())
+                val ad = checkNotNull(mInterstitialAd) { "no interstitial to show" }
+                ad.setAdEventListener(this)
+                ad.show(getContext())
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialShow")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
             }
             return 1
         }
@@ -214,22 +223,30 @@ class YandexAdsAdapter {
                 destroy()
                 adRequestConfiguration?.let { config ->
                     CoroutineScope(Dispatchers.Main).launch {
-                        loader.loadAd(config, this@MyRewardedVideoManager)
+                        try {
+                            loader.loadAd(config, this@MyRewardedVideoManager)
+                        } catch (e: Exception) {
+                            Utils.handleException(e, "rewardedVideoLoad: main thread")
+                            rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
+                        }
                     }
                 }
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoLoad")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
             }
         }
 
         fun rewardedVideoShow(): Int {
             try {
                 Utils.logFirebaseRewardedVideoShow(ADS_SOURCE, rewardedVideoUnitId)
-                mRewardedAd?.setAdEventListener(this)
-                mRewardedAd?.show(getContext())
+                val ad = checkNotNull(mRewardedAd) { "no rewarded video to show" }
+                ad.setAdEventListener(this)
+                ad.show(getContext())
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoShow")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
             }
             return 1
         }
@@ -287,6 +304,7 @@ class YandexAdsAdapter {
                 intManager.interstitialLoad()
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialLoad")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_LOAD)
             }
         }
 
@@ -296,6 +314,7 @@ class YandexAdsAdapter {
                 rvManager.rewardedVideoLoad()
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoLoad")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_LOAD)
             }
         }
 
@@ -306,6 +325,7 @@ class YandexAdsAdapter {
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "interstitialShow")
+                interstitialCallbackLocal(EVENT_INTERSTITIAL_FAILED_TO_SHOW)
                 return 1
             }
         }
@@ -317,6 +337,7 @@ class YandexAdsAdapter {
                 return 0
             } catch (e: Exception) {
                 Utils.handleException(e, "rewardedVideoShow")
+                rewardedVideoCallbackLocal(EVENT_REWARDEDVIDEO_FAILED_TO_SHOW)
                 return 1
             }
         }
