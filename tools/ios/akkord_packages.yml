@@ -21,6 +21,13 @@ packages:
   YandexMobileAds:
     url: https://github.com/yandexmobile/yandex-ads-sdk-ios
     exactVersion: 8.6.0
+  # Медиация AdMob: Unity Ads. Адаптер сам требует свою версию Unity Ads SDK (Unity-Ads-Swift-Package)
+  AdMobUnityAdapter:
+    url: https://github.com/googleads/googleads-mobile-ios-mediation-unity
+    exactVersion: 4.22.000
+  # Медиация Yandex: Mintegral и Vungle. Поднимать вместе с YandexMobileAds
+  YandexMediation:
+    path: ${AKKORD_SDK_HOME}/tools/ios/YandexMediation
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     exactVersion: 13.1.1
@@ -47,6 +54,10 @@ targetTemplates:
         product: GoogleMobileAds
       - package: YandexMobileAds
         product: YandexMobileAds
+      - package: AdMobUnityAdapter
+        product: UnityAdapterTarget
+      - package: YandexMediation
+        product: YandexMediation
       # JSContext в Yandex Mobile Ads: pod подключал фреймворк сам, Swift-пакет — нет
       - sdk: JavaScriptCore.framework
       - package: Firebase
