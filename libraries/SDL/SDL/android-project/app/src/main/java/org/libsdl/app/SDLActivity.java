@@ -24,6 +24,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.LocaleList;
+import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.util.DisplayMetrics;
@@ -1062,6 +1063,13 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                     // surfaceChanged before we return, so the size is right back in native code.
                     bShouldWait = bFullscreenLayout;
                 }
+            }
+
+            // Akkord: ждём surfaceChanged(), только если он может прийти, иначе это просто пауза в 500 мс (на старте их было три).
+            // В edge-to-edge размер surface от режима панелей не зависит, а в UI-потоке ждать нельзя:
+            // surfaceChanged() приходит в нём же
+            if (mEdgeToEdge || Looper.myLooper() == Looper.getMainLooper()) {
+                bShouldWait = false;
             }
 
             if (bShouldWait && (getContext() != null)) {
