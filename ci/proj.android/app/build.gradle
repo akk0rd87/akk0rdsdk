@@ -187,10 +187,6 @@ android {
         // ради мёртвого кода библиотеки не нужно. Если появятся свои уведомления — убрать и добавить разрешение.
         disable 'NotificationPermission'
     }
-
-    configurations { // https://stackoverflow.com/a/59138342/11195868
-        all*.exclude group: 'com.google.guava', module: 'listenablefuture'
-    }
 }
 
 androidComponents {

@@ -1,7 +1,8 @@
 import org.apache.tools.ant.taskdefs.condition.Os
 
 ext.getMinSdkVersion = {
-    def minSdkVersion = 23
+    // GMA Next-Gen SDK (AdMob) и play-services-games-v2 22.x (Game Stats) требуют 24
+    def minSdkVersion = 24
     println("minSdkVersion: $minSdkVersion")
     return minSdkVersion
 }
@@ -64,4 +65,11 @@ ext.runCommand = { def cmd, String workingDir, boolean failOnError = true ->
             "Command failed: ${cmd}\nExit: ${exitCode}"
         )
     }
+}
+
+// AdMob (GMA Next-Gen SDK) несёт классы прежнего play-services-ads в себе, а адаптеры медиации тянут и его - классы двоятся.
+// Исключается в каждом модуле, который подключает этот файл: в app/build.gradle игры повторять не нужно.
+configurations.configureEach {
+    exclude group: 'com.google.android.gms', module: 'play-services-ads'
+    exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
 }

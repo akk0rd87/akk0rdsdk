@@ -13,16 +13,17 @@ firebase-analytics                 = { module = "com.google.firebase:firebase-an
 firebase-crashlytics               = { module = "com.google.firebase:firebase-crashlytics" }
 firebase-crashlytics-ndk           = { module = "com.google.firebase:firebase-crashlytics-ndk" }
 
-admobads                           = "com.google.android.gms:play-services-ads:25.4.0"
+admobads                           = "com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0"
+# GMA Next-Gen SDK; прежний play-services-ads, который тянут адаптеры медиации, исключает gradleTools/common.gradle
 # Медиация AdMob: Unity Ads (bidding).
 # при обновлении AdMob брать адаптер, собранный под ту же версию. Согласие GDPR из UMP адаптер передаёт сам
-admob-mediation-unity              = "com.google.ads.mediation:unity:4.20.1.0"
-unity-ads                          = "com.unity3d.ads:unity-ads:4.20.1"
+admob-mediation-unity              = "com.google.ads.mediation:unity:4.22.0.0"
+unity-ads                          = "com.unity3d.ads:unity-ads:4.22.0"
 google-play-billing                = "com.android.billingclient:billing:9.1.0"
 google-play-review                 = "com.google.android.play:review:2.0.2"
 google-app-update                  = "com.google.android.play:app-update:2.1.0"
 
-play-services-games                = "com.google.android.gms:play-services-games-v2:21.0.0"
+play-services-games                = "com.google.android.gms:play-services-games-v2:22.1.0"
 play-services-auth                 = "com.google.android.gms:play-services-auth:21.6.0"
 play-appset                        = "com.google.android.gms:play-services-appset:16.1.0"
 
