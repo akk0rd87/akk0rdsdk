@@ -66,3 +66,10 @@ ext.runCommand = { def cmd, String workingDir, boolean failOnError = true ->
         )
     }
 }
+
+// AdMob (GMA Next-Gen SDK) несёт классы прежнего play-services-ads в себе, а адаптеры медиации тянут и его - классы двоятся.
+// Исключается в каждом модуле, который подключает этот файл: в app/build.gradle игры повторять не нужно.
+configurations.configureEach {
+    exclude group: 'com.google.android.gms', module: 'play-services-ads'
+    exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
+}

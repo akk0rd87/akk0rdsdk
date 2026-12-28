@@ -189,14 +189,6 @@ android {
     }
 }
 
-// AdMob (GMA Next-Gen SDK) несёт классы прежнего play-services-ads в себе, а адаптеры медиации тянут и его - классы двоятся.
-// Прежний блок android { configurations { all*.exclude ... } } ничего не исключал (all там - пустая конфигурация с таким именем),
-// а рядом с configureEach роняет сборку.
-configurations.configureEach {
-    exclude group: 'com.google.android.gms', module: 'play-services-ads'
-    exclude group: 'com.google.android.gms', module: 'play-services-ads-lite'
-}
-
 androidComponents {
     def projVersionHash = getGitCurrentCommitHash(projectDir.toString())
     def projBranch      = getGitCurrentBranch(projectDir.toString())

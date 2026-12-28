@@ -14,8 +14,7 @@ firebase-crashlytics               = { module = "com.google.firebase:firebase-cr
 firebase-crashlytics-ndk           = { module = "com.google.firebase:firebase-crashlytics-ndk" }
 
 admobads                           = "com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0"
-# GMA Next-Gen SDK; адаптеры медиации тянут прежний play-services-ads, и его классы двоятся с новыми: игра исключает
-# play-services-ads и play-services-ads-lite в app/build.gradle (пример - ci/proj.android/app/build.gradle)
+# GMA Next-Gen SDK; прежний play-services-ads, который тянут адаптеры медиации, исключает gradleTools/common.gradle
 # Медиация AdMob: Unity Ads (bidding).
 # при обновлении AdMob брать адаптер, собранный под ту же версию. Согласие GDPR из UMP адаптер передаёт сам
 admob-mediation-unity              = "com.google.ads.mediation:unity:4.22.0.0"
